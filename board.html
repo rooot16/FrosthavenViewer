@@ -1,0 +1,768 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FHViewer · 霜港 · 战局沙盘</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a141e;color:#e2edf4;font:15px/1.6 "Microsoft YaHei",sans-serif}header,footer,.row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}header{padding:18px 3%;border-bottom:1px solid #304253}b{font-size:19px}i,small{font-style:normal;color:#93aabd}#status{margin-left:auto;color:#83ddc8}main{display:grid;grid-template-columns:1fr 330px;min-height:calc(100vh - 80px)}section{min-width:0;display:flex;flex-direction:column;background:radial-gradient(ellipse,#1c3446,transparent 74%)}#field{flex:1;position:relative;min-height:55vh;overflow:hidden}svg{position:absolute;width:100%;height:100%;touch-action:none;cursor:grab}#empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none}#empty strong{font-size:24px;letter-spacing:2px}aside{padding:22px;background:#101f2c;border-left:1px solid #293d4d}footer{padding:16px 3%;font-size:13px}button{background:#1a3041;color:inherit;border:1px solid #344c60;border-radius:7px;padding:8px 12px;cursor:pointer}button:hover,button.selected{border-color:#eed08d}#list{max-height:43vh;overflow:auto}#list button{display:flex;align-items:center;gap:8px;text-align:left;width:100%;margin:6px 0;font-size:14px}#list span{flex:1;overflow-wrap:anywhere}article{border-top:1px solid #344c60;padding:12px 0;overflow-wrap:anywhere}h3{margin:6px 0;font-size:17px}em{float:right;color:#f1cd85;font: bold 21px monospace}.unit{cursor:pointer}.unit:hover{filter:brightness(1.3)}#detail{margin-top:20px}#round{color:#efcf8e}#scenario{overflow-wrap:anywhere} @media(max-width:780px){main{display:block}aside{border:0}#list{max-height:200px}header{gap:8px}footer{gap:10px}}
+
+#list img{width:34px;height:34px;object-fit:cover;border-radius:50%;background:#10202b}
+#detail article{padding:13px 15px;margin:12px 0;border:1px solid #685943;border-radius:5px;background-size:100% 100%;min-height:110px;color:#fff3d5;text-shadow:0 1px 2px #000}
+article small{color:#d1c2a2}article h3{margin:6px 0 12px;font:600 17px/1.3 Georgia,"Microsoft YaHei",serif}
+article em{width:38px;height:38px;text-align:center;line-height:38px;background-size:cover;color:#fff}
+article img{height:23px;width:23px;vertical-align:middle;margin-right:4px;filter:drop-shadow(0 1px 1px #000)}
+#detail .portrait{width:100%;max-height:155px;object-fit:contain;display:block;background:radial-gradient(ellipse,#304557,transparent 73%)}
+.unit text{pointer-events:none}
+.intent{display:block;color:#efd29a;margin-top:3px;line-height:1.4}#list button span{min-width:0}
+
+@media(min-width:781px){main{grid-template-columns:minmax(0,1fr) clamp(365px,29vw,460px);height:calc(100vh - 75px);min-height:0}aside{overflow:auto}#list{max-height:26vh}#field{min-height:0}}
+#detail .portrait{width:62px;max-height:62px;float:right;margin:0 0 5px 8px}#detail{margin-top:12px}
+#detail article{clear:both;padding:14px 18px}article h3{padding-right:38px;line-height:1.5;color:#fff4d3;word-break:normal}
+article em{margin:0 0 4px 6px}.ability{display:flex;align-items:center;gap:6px;padding-top:4px;line-height:1.5}.ability small{margin-left:auto;text-align:right}
+.preview{clear:both;padding:12px 14px;border:1px solid #3e5666;border-radius:7px;background:#152d3c;font-size:14px;line-height:1.55}
+.preview b{font-size:14px}.preview div{padding:4px 0}.preview strong{color:#f6dd95}.preview small{display:block;margin-top:6px}
+#list button{padding:6px 10px}footer{gap:12px}#list img{flex-shrink:0}
+
+.cell:hover .edge{stroke:#fff2bc;stroke-width:2.6}
+#tip{position:fixed;pointer-events:none;color:#fff;z-index:20;white-space:nowrap;font:600 14px/1.4 "Microsoft YaHei",sans-serif;text-shadow:0 1px 3px #000,0 0 4px #000}
+#terrainKey img{height:21px;width:21px;object-fit:contain;vertical-align:middle;margin:0 3px 0 8px}
+.tabs{display:flex;gap:7px;margin:12px 0}.tabs button{flex:1}.tabs .selected{color:#f3d091;background:#263945}
+.kicker{margin:16px 0 6px;color:#9ac7d5;font-weight:600}summary{cursor:pointer;color:#f1d59b;padding:10px 0}details{border-top:1px solid #344655;margin-top:8px}
+.loot{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chip{display:inline-block;vertical-align:middle;color:#d6ebf1;background:#21394c;padding:3px 7px;border-radius:6px;font-size:14px;margin:2px 0}
+.chain{display:flex;gap:6px;align-items:baseline}.chain small{width:34px;flex-shrink:0}.chain:first-of-type .chip,.loot .chip:first-child{outline:1px solid #efd49b;color:#f7db9f}.rolling{background:#185457;color:#aaf3d8}
+
+#draws small{line-height:1.6}#draws summary{overflow-wrap:anywhere}
+@media(min-width:781px){main{height:100dvh;min-height:0}}
+#camera{display:flex;justify-content:center;gap:8px;padding:6px 0 14px}
+#camera button{width:40px;height:40px;display:grid;place-items:center;padding:0;border-radius:50%;color:#cfe6f7;background:#142a3b;border:1px solid #38536a}
+#camera button:hover,#camera button:focus-visible{background:#24465e;color:white;border-color:#7dc9ff}
+#camera svg{position:static;width:21px;height:21px;cursor:pointer;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#behind{margin-left:auto;font-size:12px;padding:4px 8px}
+#behind[aria-pressed="true"]{color:#cfbeff;border-color:#8373b4}
+#map .upright{transform:rotate(var(--upright,0deg));transform-origin:0 0}
+#map .order{display:none}
+#map.orders .order{display:inline}
+@keyframes hpFlash{from{opacity:1}to{opacity:.58}}
+@keyframes targetPulse{from{transform:scale(.96)}to{transform:scale(1.07)}}
+.hpFlash{animation:hpFlash .68s ease-in-out infinite alternate}
+.targetPulse{transform-box:fill-box;transform-origin:center;animation:targetPulse .74s ease-in-out infinite alternate}
+#map .hpBar{display:none}
+#map.orders .hpBar,#map .hpBar.changing{display:inline}
+@keyframes statusPulse{from{transform:scale(.94)}to{transform:scale(1.08)}}
+.statusPulse{transform-box:fill-box;transform-origin:center;animation:statusPulse .8s ease-in-out infinite alternate}
+.chip.applied,.chain .chip.applied{background:#584322;color:#fff1c0;border:1px solid #ffda75;box-shadow:0 0 5px #ffbf493e}
+.chip.compared,.chain .chip.compared{background:#16364b;color:#badefa;border:1px dashed #72b4de}
+.drawNote{margin:6px 0}
+.drawNote .chip{display:inline-block;padding:1px 5px;margin:3px 0;border-radius:4px}
+#map .order.selectedOrder{display:inline}
+</style>
+<main><section><div id="field"><svg id="map" xmlns="http://www.w3.org/2000/svg"></svg><div id="empty"></div></div>
+<nav id="camera" aria-label="地图视角">
+<button id="left" title="向左旋转 45°" aria-label="向左旋转"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/></svg></button>
+<button id="fit" title="重置视角" aria-label="重置视角"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><circle cx="12" cy="12" r="3"/></svg></button>
+<button id="right" title="向右旋转 45°" aria-label="向右旋转"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-2 8m2-14v6h-6"/></svg></button>
+</nav>
+</section>
+<aside><div class="tabs"><button class="selected" id="goUnits">场上单位</button><button id="goDraws">抽牌预测</button></div><div id="draws" hidden></div><div id="units"><div class="row"><b>场上单位</b><i id="count">0</i><button id="behind" aria-pressed="false">门后预览 · 关</button></div><div id="list"></div><div id="detail"></div></div></aside></main><div id="tip" role="tooltip" hidden></div>
+<script>
+const $=id=>document.getElementById(id),map=$('map'),escapeText=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const types={Move:'移动',Attack:'攻击',Heal:'治疗',Shield:'护盾',Retaliate:'反击',Loot:'拾取',Summon:'召唤',Push:'推',Pull:'拉',Stun:'眩晕',Disarm:'缴械',Immobilize:'定身',Damage:'伤害',Wound:'流血',Poison:'中毒',Invisible:'隐形',Curse:'诅咒',Infuse:'生成元素',Consume:'消耗元素'}
+const color=r=>r.player?'#7fcaff':r.enemy?'#fa9081':'#65debe',icon=r=>r.player?'◆':r.enemy?'▲':'●',key=r=>r.name+'-'+r.id+'-'+r.player,xy=(x,y)=>[(x+(y&1)*.5)*60,-y*51.962]
+let data,stamp=0,selected,box,full,drag
+function setView(b){box=b;map.setAttribute('viewBox',b.join(' '))}
+let turns=0,animation=0,goal=0
+function rotatePoint(x,y,n){
+ const angle=n*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle)
+ return [c*x-s*y,s*x+c*y]
+}
+function orient(){
+ const plane=$('plane')
+ if(!plane)return
+ plane.setAttribute('transform','rotate('+turns+')')
+ map.style.setProperty('--upright',-turns+'deg')
+}
+function rotateTo(angle,fit){
+ const [x,y,w,h]=box
+ const [cx,cy]=rotatePoint(x+w/2,y+h/2,angle-turns)
+ turns=angle
+ const coords=data.cells.map(c=>rotatePoint(...xy(c[0],c[1]),turns))
+ const xs=coords.map(p=>p[0]),ys=coords.map(p=>p[1])
+ const a=Math.min(...xs),b=Math.min(...ys)
+ full=[a-50,b-50,Math.max(...xs)-a+100,Math.max(...ys)-b+100]
+ setView(fit?[...full]:[cx-w/2,cy-h/2,w,h])
+ orient()
+}
+function turnView(n){
+ if(!data||!box)return
+ hideTip()
+ if(!n){stopTurn();rotateTo(0,true);return}
+ const start=turns,fit=box.every((v,i)=>v===full[i])
+ if(animation)cancelAnimationFrame(animation)
+ else goal=start
+ goal+=45*n
+ const time=performance.now()
+ function frame(now){
+  if(!data||!box){animation=0;return}
+  const t=Math.min(1,Math.max(0,(now-time)/150))
+  rotateTo(t===1?goal:start+(goal-start)*(1-2**(-10*t)),fit)
+  animation=t===1?0:requestAnimationFrame(frame)
+ }
+ animation=requestAnimationFrame(frame)
+}
+function stopTurn(){
+ if(animation)cancelAnimationFrame(animation)
+ animation=0
+}
+function deselect(){
+ if(!data||!selected)return
+ selected=null;hideTip();render()
+}
+$('left').onclick=()=>turnView(-1)
+$('right').onclick=()=>turnView(1)
+$('fit').onclick=()=>turnView(0)
+map.onauxclick=e=>{if(e.button===1)e.preventDefault()}
+map.onpointerdown=e=>{
+ hideTip()
+ if(!box||e.target.closest('.unit')||![0,1].includes(e.button))return
+ if(e.button===1)e.preventDefault()
+ stopTurn()
+ drag={x:e.clientX,y:e.clientY,box:[...box],angle:turns,middle:e.button===1,moved:false}
+ map.setPointerCapture(e.pointerId)
+}
+map.onpointermove=e=>{
+ if(!drag)return showTip(e.target,e.clientX,e.clientY)
+ const dx=e.clientX-drag.x,dy=e.clientY-drag.y
+ if(!drag.moved&&Math.hypot(dx,dy)<4)return
+ drag.moved=true
+ if(drag.middle)return rotateTo(drag.angle-dx*.5,false)
+ const [x,y,w,h]=drag.box,k=map.getScreenCTM().a
+ setView([x-dx/k,y-dy/k,w,h])
+}
+map.onpointerup=()=>{
+ const clear=drag&&!drag.middle&&!drag.moved
+ drag=null
+ if(clear)deselect()
+}
+map.onlostpointercapture=()=>drag=null
+document.onkeydown=e=>{
+ if(e.key==='Escape')deselect()
+ if(e.key==='Tab'&&!e.ctrlKey&&!e.altKey){e.preventDefault();map.classList.add('orders')}
+}
+document.onkeyup=e=>{if(e.key==='Tab')map.classList.remove('orders')}
+window.onblur=()=>{map.classList.remove('orders');drag=null}
+function orderRanks(rows){
+ const speed=r=>r.initiative!=null&&r.initiative<999?r.initiative:Number(r.current?.initiative)
+ const sorted=rows.filter(r=>!r.hidden&&Number.isFinite(speed(r))).sort((a,b)=>speed(a)-speed(b)||Number(!!b.player)-Number(!!a.player)||(a.secondary??999)-(b.secondary??999)||Number(!!b.elite)-Number(!!a.elite)||(a.standee??999)-(b.standee??999)||a.id-b.id)
+ return new Map(sorted.map((r,i)=>[r,i+1]))
+}
+function orderBadge(r){
+ if(r.hidden)return ''
+ return '<g class="order'+(selected===key(r)?' selectedOrder':'')+'"><circle cx="15" cy="-16" r="9" fill="#122333" stroke="'+color(r)+'"/><text x="15" y="-12" font-size="11" font-weight="bold" fill="white" text-anchor="middle">'+(r.order??'?')+'</text></g>'
+}
+
+const statusKinds=new Set(['Poison','Wound','Stun','Immobilize','Disarm','Curse','Muddle','Brittle','Bane','Impair','Shield','Ward','Invisible','Strengthen','Regenerate','Bless','Retaliate','RemoveConditions','Advantage','AttackersGainDisadvantage','AddActiveBonus'])
+let used=new Set(),passed=new Set()
+function modified(base,cards){
+ let plus=0,multiplier=1
+ for(const c of cards){
+  if(/^[+-]\d+$/.test(c.math))plus+=Number(c.math)
+  else if(/^[×*]\d+$/.test(c.math))multiplier*=Number(c.math.slice(1))
+ }
+ return Math.max(0,(base+plus)*multiplier)
+}
+// A comparison consumes just one extra card, even if it has a rolling icon.
+function drawAttack(deck,mode,base){
+ const start=deck.offset,rolling=[]
+ while(deck.cards[deck.offset]?.rolling)rolling.push(deck.cards[deck.offset++])
+ const first=deck.cards[deck.offset++],second=mode?deck.cards[deck.offset++]:null
+ const drawn=deck.cards.slice(start,deck.offset)
+ if(!first||mode&&!second||drawn.some(c=>c.math==='未知修正'))return {drawn,applied:[],unknown:true,start}
+ const applied=mode<0?[]:rolling
+ let chosen=first
+ if(second){
+  const a=modified(base,[...applied,first]),b=modified(base,[...applied,second])
+  if((b-a)*mode>0)chosen=second
+ }
+ applied.push(chosen)
+ return {drawn,applied,start}
+}
+const debuffs={Poison:1,Wound:2,Immobilize:4,Disarm:8,Stun:16,Muddle:32,Disadvantage:128,Brittle:2048}
+const buffs={Invisible:1,Strengthen:2,Advantage:8,Ward:64}
+function status(u,e,kind,text){
+ if(debuffs[kind])u.conditions|=debuffs[kind]
+ if(buffs[kind])u.positive|=buffs[kind]
+ if(kind==='Invisible')u.invisible=true
+ if(kind==='AttackersGainDisadvantage')u.defensive=true
+ e.effects.set(kind,text)
+}
+function applyAction(changes,u,a,actor,deck,adjacent,logs){
+ const e=changes.get(u)||{before:u.hp,hp:u.hp,effects:new Map()}
+ const value=Math.max(0,a.value||0)
+ if(a.kind==='Attack'||a.kind==='Damage'){
+  let damage=value
+  if(a.kind==='Attack'){
+   const advantage=!!(actor.advantage||actor.positive&10||u.targetedAdv||a.advantage)
+   const disadvantage=!!(actor.conditions&160||u.defensive||u.targetedDis||a.disadvantage||adjacent&&!a.melee&&reach(a)>1)
+   const mode=Number(advantage)-Number(disadvantage)
+   const base=value+Number(!!(u.conditions&1))
+   const draw=drawAttack(deck,mode,base)
+   let pierce=Math.max(a.pierce||0,actor.innatePierce||0)
+   for(const card of draw.applied){
+    for(const part of (card.id||'').split('_')){
+     const kind=part.replace(/\d+$/,'')
+     if(debuffs[kind])status(u,e,kind,types[kind]||kind)
+     if(kind==='Pierce')pierce+=Number(part.slice(6))||0
+    }
+   }
+   const shield=Math.max(0,(u.shield||0)-pierce)
+   damage=Math.max(0,modified(base,draw.applied)-shield)
+   logs.push({...draw,mode,advantage,disadvantage,shield,target:label(u)})
+  }
+  if(u.immune)damage=0
+  if(damage>0){
+   const ward=u.positive&64,brittle=u.conditions&2048
+   if(ward&&!brittle)damage=Math.floor(damage/2)
+   if(brittle&&!ward)damage*=2
+   u.positive&=~64;u.conditions&=~2048
+  }
+  u.hp=Math.max(0,u.hp-damage)
+ }else if(a.kind==='Heal'){
+  if(u.conditions&1){u.conditions&=~1;e.effects.delete('Poison');e.effects.set('Cleanse','解毒')}
+  else if(!u.healBlocked)u.hp=Math.min(u.max,u.hp+value)
+  u.conditions&=~2
+ }else if(statusKinds.has(a.kind)||a.kind==='Disadvantage'){
+  status(u,e,a.kind,actionName(a))
+  if(a.kind==='Shield')u.shield=(u.shield||0)+value
+ }else return
+ e.hp=u.hp
+ changes.set(u,e)
+}
+function drawNote(log){
+ const mode=log.mode>0?'优势':log.mode<0?'劣势':log.advantage?'优劣抵消':'普通'
+ const cards=log.drawn.map((c,i)=>'<span class="chip '+cardMark(c)+'">'+(log.start+i+1)+' · '+escapeText(c.text||c.math)+'</span>').join(' ')
+ return '<div class="drawNote">'+log.target+' · '+mode+(log.shield?' · 有效护盾 '+log.shield:'')+'<br>'+cards+(log.unknown?' 牌序未定，按基础值估算':'')+'</div>'
+}
+function cardMark(c){return used.has(c)?'applied':passed.has(c)?'compared':''}
+function forecastTurn(selected){
+ used=new Set();passed=new Set()
+ const blank={under:'',over:'',panel:''}
+ if(!selected||(!selected.enemy&&!selected.ally))return blank
+ if(selected.hidden)return {...blank,panel:'门后单位 · 开门后再计算行动'}
+ if(selected.done&&!selected.active)return {...blank,panel:'本轮已行动'}
+ const rows=data.rows.filter(u=>!u.hidden).map(r=>({...r,original:r}))
+ const decks=data.enemies.map(groups=>({cards:groups.flat(),offset:0}))
+ const queue=rows.filter(u=>(u.enemy||u.ally)&&(!u.done||u.active)).sort((a,b)=>Number(!!b.active)-Number(!!a.active)||(a.order??999)-(b.order??999)||a.id-b.id)
+ for(const actor of queue){
+  const focus=actor.original===selected
+  if(actor.hp<=0){
+   if(focus)return {...blank,panel:'预计行动前已退场'}
+   continue
+  }
+  const deck=decks[actor.deckIndex]??{cards:[],offset:0}
+  const outcome=predict(actor,rows.filter(r=>r.hp>0),deck)
+  if(!focus)continue
+  const logs=outcome.logs||[]
+  for(const log of logs){
+   for(const c of log.drawn)passed.add(c)
+   for(const c of log.applied)used.add(c)
+  }
+  if(logs.length)outcome.panel+=logs.map(drawNote).join('')+'<small>金色为采用牌，蓝色为已抽未采用牌。数字为当前牌库位置。</small>'
+  if(outcome.changes)outcome.changes=new Map([...outcome.changes].map(([u,e])=>[u.original,e]))
+  return outcome
+ }
+ return blank
+}
+
+function healthBar(u,e){
+ const width=hp=>42*Math.max(0,Math.min(1,hp/Math.max(1,u.max)))
+ const now=width(e?.before??u.hp),next=width(e?.hp??u.hp),base=Math.min(now,next)
+ const rect=(x,w,fill)=>'<rect x="'+(x-21)+'" y="21" height="5" width="'+w+'" fill="'+fill+'"/>'
+ const health='<text text-anchor="middle" y="19" fill="#fff" font-weight="bold" font-size="10" stroke="#07101b" stroke-width="2.4" paint-order="stroke">'+u.hp+'/'+u.max+'</text>'
+ return '<g class="hpBar'+(next!==now?' changing':'')+'">'+health+'<rect x="-22" y="20" width="44" height="7" fill="#08121b" rx="1"/>'+rect(0,42,'#324151')+rect(0,base,'#37d27c')+
+  (next===now?'':'<g class="hpFlash">'+rect(base,Math.abs(next-now),next<now?'#ff424c':'#ffe23c')+ '</g>')+shieldBadge(u.shield)+'</g>'
+}
+function changeLabels(changes){
+ if(!changes)return ''
+ let out=''
+ for(const [u,e] of changes){
+  const [x,y]=xy(u.x,u.y),delta=e.hp-e.before
+  let parts='',n=0
+  if(delta)parts+='<text y="37" fill="'+(delta<0?'#ff777a':'#ffe846')+'">'+(delta>0?'+':'')+delta+' HP</text>'
+  for(const [kind,label] of e.effects){
+   const image=pic(kind.toLowerCase()),y=-17+17*n++
+   parts+=image?'<g transform="translate(24 '+y+')"><g class="statusPulse"><circle r="9" fill="#11222e" stroke="#729cb2"/><image href="'+image+'" x="-8" y="-8" width="16" height="16"/><title>'+label+'</title></g></g>':'<text class="statusPulse" x="28" y="'+y+'" fill="#a8e6ff">'+label+'</text>'
+  }
+  if(parts)out+='<g pointer-events="none" transform="translate('+x+' '+y+')"><g class="upright" text-anchor="middle" font-size="11" font-weight="bold" stroke="#07101b" stroke-width="3" stroke-linejoin="round" paint-order="stroke">'+parts+'</g></g>'
+ }
+ return out
+}
+
+function shieldBadge(value){
+ if(!(value>0))return ''
+ const icon=pic('shield')
+ const face=icon?'<image href="'+icon+'" width="19" height="19" x="-9.5" y="-9.5"/>':'<path fill="white" stroke="#08121b" d="M0-8Q2-6 5-6V4L0 8-5 4V-6Q-2-6 0-8"/>'
+ return '<g class="shieldBadge" transform="translate(26 23)" pointer-events="none">'+face+
+  '<text y="-.5" text-anchor="middle" dominant-baseline="central" fill="#091421" font-size="'+(value>=10?7:10)+'" font-weight="900">'+value+'</text></g>'
+}
+
+map.onwheel=e=>{hideTip();if(!box)return;e.preventDefault();let [x,y,w,h]=box,k=e.deltaY>0?1.16:1/1.16;if(w*k<90||w*k>full[2]*3)return;let p=new DOMPoint(e.clientX,e.clientY).matrixTransform(map.getScreenCTM().inverse());setView([p.x+(x-p.x)*k,p.y+(y-p.y)*k,w*k,h*k])}
+const pic=k=>data.images?.includes(k)?k+'.png':''
+const layer=k=>pic(k)?'url('+pic(k)+')':'none'
+const label=r=>(r.hidden?'门后 · ':'')+escapeText(r.displayName||r.name.replace(/(Elite)?ID$/i,''))
+Object.assign(types,{PreventDamage:'抵消伤害',Create:'创造',Strengthen:'强化',Bless:'祝福',Regenerate:'再生',Ward:'守护',Brittle:'脆弱',Impair:'损伤',Bane:'灾厄',Muddle:'混乱',Advantage:'优势',AddActiveBonus:'增益',Teleport:'传送',AddTarget:'增加目标',AddRange:'增加射程',AddCondition:'附加状态',Retaliate:'反击',Pierce:'穿透',RemoveConditions:'移除状态',Trap:'陷阱',ControlActor:'控制',Fear:'恐惧',AttackersGainDisadvantage:'攻击者劣势',Heal:'治疗',Null:'特殊效果',None:'特殊效果',ConsumeElement:'消耗元素',DisarmTrap:'解除陷阱',DestroyObstacle:'摧毁障碍',CreateTerrain:'制造地形',ChangeCondition:'改变状态'})
+const support=new Set(['Heal','Strengthen','Bless','Shield','Retaliate','Invisible','Regenerate','Ward','Advantage','AddActiveBonus','RemoveConditions','AttackersGainDisadvantage'])
+const hostile=new Set(['Attack','Damage','Wound','Poison','Stun','Immobilize','Disarm','Curse','Muddle','Brittle','Bane','Impair','Push','Pull'])
+const actionName=a=>escapeText(a.jump?'跳跃':types[a.kind]||a.kind.replace(/([a-z])([A-Z])/g,'$1 $2'))+
+ (a.value||['Attack','Heal','Move'].includes(a.kind)?' '+Math.max(0,a.value):'')
+const reach=a=>a.mode>=2&&a.mode<=4?Infinity:Math.max(a.range,hostile.has(a.kind)?1:0)
+function scope(a){
+ if(a.kind==='Move')return '移动点'
+ let text=reach(a)===Infinity?(a.mode===2?'房间内':'全场'):a.filter===1?'自身':a.range>0?'范围 '+a.range:hostile.has(a.kind)?'相邻':support.has(a.kind)?'自身':''
+ if(a.targets>1&&a.targets<100)text+=' · '+a.targets+' 目标'
+ if(a.area?.length)text+=' · 范围技'
+ return text
+}
+function actionRow(a){
+ let src=pic(a.kind.toLowerCase())
+ return '<div class="ability">'+(src?'<img alt="" src="'+src+'">':'')+actionName(a)+'<small>'+scope(a)+'</small></div>'
+}
+const axial=(x,y)=>[x-Math.floor(y/2),y]
+const hexKey=(q,r)=>q+','+r
+const dist=(a,b)=>Math.max(Math.abs(a.q-b.q),Math.abs(a.r-b.r),Math.abs(a.q+a.r-b.q-b.r))
+const dirs=[[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]]
+const center=p=>xy(p.x,p.y).join(',')
+const hexPath='M0 -33 28.6 -16.5 28.6 16.5 0 33 -28.6 16.5 -28.6 -16.5Z'
+const shade=(p,c,opacity)=>'<path d="'+hexPath+'" transform="translate('+center(p)+')" fill="'+c+'" fill-opacity="'+opacity+'" stroke="'+c+'" stroke-opacity=".45"/>'
+function predict(actor,rows,deck){
+ const blank={under:'',over:'',panel:''}
+ if(!actor.current)return blank
+ if(actor.done&&!actor.predicted&&!actor.active)return {...blank,panel:'本轮已行动'}
+ if(actor.conditions&528)return {...blank,panel:'眩晕或睡眠，预计跳过行动'}
+ if(actor.hidden)return {...blank,panel:'门后单位 · 开门后再计算行动'}
+ const board=new Map()
+ for(const [x,y,t,items,layersName,layers,hidden] of data.cells){
+  if(hidden)continue
+  const [q,r]=axial(x,y)
+  board.set(hexKey(q,r),{q,r,x,y,t,opaque:t===7||!!items?.some(o=>o.los),difficult:t===6||!!(layers&4)})
+ }
+ const at=(q,r)=>board.get(hexKey(q,r))
+ // Integer-scaled hex geometry: centres are two units apart, rows three.
+ // Test interior rays against the exposed sides of the playable floor.
+ const walls=[],corners=[[1,-1],[1,1],[0,2],[-1,1],[-1,-1],[0,-2]]
+ for(const p of board.values()){
+  p.cx=p.x*2+(p.y&1);p.cy=p.y*3
+  if(p.opaque)continue
+  dirs.forEach(([dq,dr],i)=>{
+   const near=at(p.q+dq,p.r+dr)
+   if(near&&!near.opaque)return
+   const [x,y]=corners[i],[u,v]=corners[(i+1)%6]
+   walls.push([p.cx+x,p.cy+y,u-x,v-y])
+  })
+ }
+ const samples=[[0,0],...corners.map(([x,y])=>[x*.999,y*.999])]
+ function clearRay(x,y,endX,endY){
+  const dx=endX-x,dy=endY-y
+  for(const [a,b,u,v] of walls){
+   const det=dx*v-dy*u
+   if(!det)continue
+   const t=((a-x)*v-(b-y)*u)/det
+   if(t<=0||t>=1)continue
+   const s=((a-x)*dy-(b-y)*dx)/det
+   if(s>=-1e-9&&s<=1+1e-9)return false
+  }
+  return true
+ }
+ const visibility=new Map()
+ function sight(p,t){
+  if(p===t)return true
+  if(!p||!t||p.opaque||t.opaque)return false
+  if(dist(p,t)===1)return true
+  let cache=visibility.get(p)
+  if(!cache){cache=new Map();visibility.set(p,cache)}
+  if(!cache.has(t))cache.set(t,samples.some(([x,y])=>samples.some(([a,b])=>clearRay(p.cx+x,p.cy+y,t.cx+a,t.cy+b))))
+  return cache.get(t)
+ }
+
+ const tile=u=>at(...axial(u.x,u.y))
+ const origin=tile(actor)
+ if(!origin)return blank
+ const occupied=new Map(rows.filter(u=>u!==actor).map(u=>[tile(u),u]))
+ const hostileToActor=u=>!!u.enemy!==!!actor.enemy
+ const foes=rows.filter(u=>hostileToActor(u)&&!u.invisible&&tile(u))
+ const friends=rows.filter(u=>!hostileToActor(u)&&tile(u))
+ const order=(a,b)=>(a.order??999)-(b.order??999)||a.id-b.id
+ const who=u=>'<b style="color:'+color(u)+'"> '+label(u)+'</b>'
+ let pos=origin,route=[origin],summary=[],under='',over='',linked=[],rangeMarks=new Map()
+ const outline=(cell,color)=>'<circle class="targetPulse" cx="'+xy(cell.x,cell.y)[0]+'" cy="'+xy(cell.x,cell.y)[1]+'" r="28" stroke="'+color+'" stroke-width="3.3" fill="none"/>'
+ // Shortest paths prefer avoiding harmful hexes even when a safe detour takes longer.
+ function walk(move,hit){
+  const fly=actor.flying,jump=move.jump,free=fly||jump
+  const limit=Math.max(0,move.value),best=new Map(),open=[]
+  const start={p:pos,score:0,prev:null}
+  best.set(pos,start);open.push(start)
+  // Preserve insertion order for ties, following the game's odd/even offset rows.
+  while(open.length){
+   open.sort((a,b)=>a.score-b.score)
+   const u=open.shift()
+   if(u!==best.get(u.p))continue
+   for(const index of (u.p.y&1?[3,2,1,0,5,4]:[4,3,2,1,0,5])){
+    const [dq,dr]=dirs[index]
+    const p=at(u.p.q+dq,u.p.r+dr)
+    if(!p||p.t===7||(!free&&(p.t===1||occupied.has(p)&&hostileToActor(occupied.get(p)))))continue
+    const score=u.score+1+(!free&&p.difficult?1:0)+(!free&&(p.t===2||p.t===3)?100000:0)
+    if((best.get(p)?.score??Infinity)<=score)continue
+    const v={p,score,prev:u};best.set(p,v);open.push(v)
+   }
+  }
+  const choices=[]
+  for(const u of best.values()){
+   if(occupied.has(u.p)||(!fly&&u.p.t===1))continue
+   const cost=u.score+(jump&&!fly&&[2,3].includes(u.p.t)?100000:0)
+   for(const f of foes){
+    const d=dist(u.p,tile(f))
+    if(d<=reach(hit)&&sight(u.p,tile(f)))choices.push({u,f,cost,d})
+   }
+  }
+  choices.sort((a,b)=>a.cost-b.cost||dist(pos,tile(a.f))-dist(pos,tile(b.f))||order(a.f,b.f))
+  const first=choices[0]
+  if(!first)return null
+  let destination=first.u
+  if(first.d===1&&reach(hit)>1&&!(actor.conditions&160)&&!first.f.defensive&&!first.f.targetedDis){
+   const retreat=choices.find(o=>o.f===first.f&&o.d>1&&o.cost%100000<=limit&&o.cost<100000)
+   if(retreat)destination=retreat.u
+  }
+  while(destination.prev&&(destination.score%100000>limit||occupied.has(destination.p)||(!fly&&destination.p.t===1)))destination=destination.prev
+  const path=[]
+  for(let u=destination;u.prev;u=u.prev)path.push(u.p)
+  route.push(...path.reverse());pos=destination.p
+  return first.f
+ }
+ function areaFor(a,focus,candidates){
+  const hits=a.area.filter(h=>h[2]&4).map(h=>axial(h[0],h[1]))
+  if(!hits.length)return []
+  let chosen=[],max=-1
+  for(let flip=0;flip<=(a.flip?1:0);flip++){
+   let shape=hits.map(([q,r])=>flip?[-q-r,r]:[q,r])
+   for(let turn=0;turn<6;turn++){
+    for(const [q,r] of shape){
+     const base=a.melee?pos:at(focus.q-q,focus.r-r)
+     if(!base)continue
+     const group=shape.map(([x,y])=>at(base.q+x,base.r+y)).filter(Boolean)
+     if(!group.includes(focus))continue
+     const n=candidates.filter(u=>group.includes(tile(u))&&sight(pos,tile(u))).length
+     if(n>max){chosen=group;max=n}
+    }
+    shape=shape.map(([q,r])=>[-r,q+r])
+   }
+  }
+  return chosen
+ }
+ const changes=new Map(),logs=[]
+ const actions=actor.current.actions
+ let focus=null
+ for(const [i,a] of actions.entries()){
+  const kind=a.kind,title=actionName(a)
+  if(kind==='Move'){
+   if(actor.conditions&4){summary.push('定身 · 无法移动');continue}
+   const attack=actions.slice(i+1).find(x=>x.kind==='Attack')
+   const before=route.length
+   focus=walk(a,attack&&!(actor.conditions&8)?attack:{range:1,kind:'Attack'})
+   summary.push((before===route.length?'原地停留':'移动 '+(route.length-before)+' 格至 ('+pos.x+', '+pos.y+')')+(focus?' · 关注 '+who(focus):''))
+   linked=[];continue
+  }
+  if(kind==='Attack'&&(actor.conditions&8)){summary.push('缴械 · 无法攻击');linked=[];continue}
+  const friendly=support.has(kind)||a.filter===1||a.filter===4||a.filter===5
+  if(!friendly&&!hostile.has(kind)){summary.push(title+' · 依卡牌规则');continue}
+  const attached=(a.attached||['Push','Pull'].includes(kind)&&!a.range)&&linked.length&&kind!=='Attack'&&!friendly
+  const point=u=>u===actor?pos:tile(u)
+  const radius=reach(a),tint=friendly?'#5be6b9':'#ff7968'
+  let chosen=[]
+  if(attached)chosen=linked
+  else{
+   const pool=friendly?friends:foes
+   if(radius>0)for(const cell of board.values()){
+    if(dist(pos,cell)<=radius&&(friendly||cell!==pos)&&(radius===Infinity||sight(pos,cell)))rangeMarks.set(cell,tint)
+   }
+   let possible=pool.filter(u=>u.hp>0&&dist(pos,point(u))<=radius&&(radius===Infinity||sight(pos,point(u))))
+   if(friendly){
+    if(a.filter===1||!radius)possible=[actor]
+    else if(a.filter===4)possible=possible.filter(u=>u!==actor)
+    if(kind==='Heal')possible=possible.filter(u=>u.hp<u.max||u.conditions&1)
+    possible.sort((u,v)=>(kind==='Heal'?(v.max-v.hp)-(u.max-u.hp):0)||dist(pos,point(u))-dist(pos,point(v))||order(u,v))
+   }else possible.sort((u,v)=>Number(v===focus)-Number(u===focus)||dist(pos,tile(u))-dist(pos,tile(v))||order(u,v))
+   chosen=possible.slice(0,a.targets)
+   if(!friendly&&a.area?.length&&possible.length){
+    const group=areaFor(a,tile(possible[0]),pool)
+    if(group.length){chosen=pool.filter(u=>u.hp>0&&group.includes(tile(u))&&sight(pos,tile(u)));under+=group.map(p=>shade(p,'#ffb253',.52)).join('')}
+   }
+   if(kind==='Attack')linked=chosen
+  }
+  for(const u of chosen){
+   applyAction(changes,u,a,actor,deck,dist(pos,point(u))===1,logs)
+   const p=point(u)
+   if(p!==pos)over+='<line x1="'+xy(pos.x,pos.y)[0]+'" y1="'+xy(pos.x,pos.y)[1]+'" x2="'+xy(p.x,p.y)[0]+'" y2="'+xy(p.x,p.y)[1]+'" stroke="'+tint+'" stroke-width="2.8" stroke-dasharray="5 5"/>'
+   over+=outline(p,tint)
+  }
+  summary.push(title+(attached?' · 附带效果':scope(a)?' · '+scope(a):'')+' → '+(chosen.length?chosen.map(who).join('、'):friendly?'无有效目标':'范围内无目标'))
+ }
+ if(route.length>1){
+  under+='<polyline points="'+route.map(center).join(' ')+'" fill="none" stroke="#ffe394" stroke-width="5" stroke-linejoin="round"/>'
+  over+=shade(pos,'#ffda71',.55)+'<text transform="translate('+center(pos)+')" text-anchor="middle" y="5" font-size="14" font-weight="bold" fill="#fff" stroke="#372912" stroke-width="3" paint-order="stroke">落点</text>'
+ }else if(!actions.some(a=>a.kind==='Move'))summary.unshift('原地行动')
+ const ranges=[...rangeMarks].map(([p,c])=>shade(p,c,.18)).join('')
+ actor.x=pos.x;actor.y=pos.y
+ return {changes,logs,under:'<g pointer-events="none">'+ranges+under+over+'</g>',over:'',panel:summary.map(x=>'<div>'+x+'</div>').join('')}
+}
+
+function card(title,c,reason,elite){
+ let frame=layer(elite?'gold':'border')+','+layer('face')
+ let content='<small>'+title+'</small>'
+ if(c){
+   content+='<em style="background-image:'+layer('init')+'">'+escapeText(c.initiative||'—')+'</em><h3>'+escapeText(c.name)+'</h3>'
+   content+=c.actions.map(actionRow).join('')+(c.shuffle?'<small>↻ 回合末洗牌</small>':'')
+ }else content+='<h3>'+escapeText(reason)+'</h3>'
+ return '<article style="background-image:'+frame+'">'+content+'</article>'
+}
+function token(r,i,c,d){
+ let body=r.portrait?'<circle r="22" fill="#182430" stroke="'+c+'" stroke-width="3"/><image href="'+r.portrait+'.png" clip-path="url(#roundArt)" x="-21" y="-21" width="42" height="42" preserveAspectRatio="xMidYMid slice"/>':'<path d="'+d+'" fill="'+c+'" stroke="#0b1923" stroke-width="3"/>'
+ if(r.elite||r.boss)body+='<circle r="24.5" stroke="#ffcd5e" fill="none" stroke-width="2"/>'
+ return body+orderBadge(r)
+}
+function playerCards(r){
+ const pick=r.selection
+ if(!pick)return ''
+ const phase=pick.locked?'已锁定':pick.confirmed?'已确认':pick.cards.length||pick.rest?'预选':'待选牌'
+ const speed=r.initiative===999?'':(' · 先攻 '+r.initiative)
+ const cards=pick.rest?'长休':pick.cards.map((c,i)=>(i?'':'◆ ')+escapeText(c.title)+' '+c.speed).join(' ／ ')
+ return '<small class="intent">'+phase+speed+(pick.slow&&!pick.rest?' · 慢速':'')+(cards?'<br>'+cards:'')+'</small>'
+}
+
+function currentLine(r){
+ if(r.player)return playerCards(r)
+ if(!r.current)return ''
+ const c=r.current
+ return '<small class="intent">'+(r.predicted?'预计':'已翻')+' · '+escapeText(c.initiative)+'　'+escapeText(c.name)+'</small>'
+}
+const terrainInfo={
+ 4:['门','propdoor','','连接相邻区域，开启条件以场景规则为准。'],
+ 6:['宝箱','propchest','hintchest','可通过拾取获得奖励。'],
+ 7:['任务宝箱','propchest','hintchest','与场景目标相关的宝箱。'],
+ 8:['战利品','proploot','hintloot','可拾取的战利品。'],
+ 9:['陷阱','propbear','hinttrap','进入时可能触发。飞行或跳跃通常能越过，落点仍需留意。'],
+ 10:['障碍物','hexobstacle','hintobstacle','普通移动无法穿过或停留在此格。'],
+ 13:['生成点','hintspawner','hintspawner','按场景规则生成单位。'],
+ 14:['压力板','hintpressureplate','hintpressureplate','由场景规则决定触发条件。'],
+ 15:['有害地形','hexhazard','hinthazardous','普通移动进入时会受到伤害。'],
+ 16:['水域','hexwater','hintwater','水域效果依场景与单位能力而定。'],
+ 17:['困难地形','hexdifficult','hintdifficultterrain','通常需要 2 点移动力进入。'],
+ 18:['荆棘地形','hexhazard','hinthazardous','普通移动进入时会受到伤害。'],
+ 19:['传送门','teleport','','连接场景中的传送位置。'],
+ 20:['任务物品','propquest','','交互条件取决于场景目标。'],
+ 22:['资源','propresource','hintloot','可拾取的场景资源。'],
+ 25:['冰面','hexice','hinticy','进入后可能沿移动方向继续滑行。'],
+ 26:['积雪','hexdifficult','hintdifficultterrain','按困难地形显示。'],
+ 28:['暗影','propshadow','','部分能力会与暗影交互。']
+}
+function surfaces(c){
+ const result=[...(c[3]||[])].filter(o=>terrainInfo[o.type])
+ const add=type=>{if(type&&!result.some(p=>p.type===type))result.push({type})}
+ if(!result.length)add([0,10,9,15,16,25,17,10][c[2]])
+ if(c[5]&8&&!result.some(p=>p.type===18))add(15)
+ if(c[5]&4&&!result.some(p=>p.type===26))add(17)
+ if(c[5]&1)add(16)
+ if(c[5]&2)add(25)
+ const priority=[9,10,6,7,4,14,19,13,15,18,25,16,17,26,8,20,22,28]
+ return result.sort((a,b)=>priority.indexOf(a.type)-priority.indexOf(b.type))
+}
+const grounds=[
+ [/vault|\bvlt\b/i,'ground2','石室'],[/fjord/i,'ground4','峡湾'],
+ [/underwater|\buw\b/i,'tileseabed','海底'],[/icecave|iceberg|glacier|\bicv\b/i,'ground5','冰原'],
+ [/snow|winter|frost|\bsnw\b/i,'tilesnow','雪地'],[/ship|boat|freighter|\bshp\b/i,'tileship','船板'],
+ [/cave|cavern|crystal enclosure|\bcv\b/i,'tilecave','洞穴'],[/woodland|forest|\bwfw\b/i,'tileforest','林地'],
+ [/mountain|\bmnt\b/i,'tilemountain','山地'],[/coast|beach|\bcst\b/i,'tilesand','沙地'],
+ [/plain|grass|\bpln\b/i,'tilegrass','草地'],[/town|city|\btwn\b/i,'tiletown','城镇']
+]
+function floorOf(c,items){
+ const names=items.map(o=>o.prefab||'').join(' ')
+ if(/lava|hotcoal/i.test(names))return ['tilelava','熔岩']
+ if(c[5]&2||c[2]===5)return ['ground5','冰面']
+ if(c[5]&1||c[2]===4)return ['propwater','水域']
+ if(c[2]===3)return ['ground3','有害地形']
+ if(c[2]===6)return ['ground6','困难地形']
+ for(const text of [c[4],names,data.scene,data.scenario]){
+  const match=grounds.find(([pattern])=>pattern.test((text||'').replace(/_/g,' ')))
+  if(match)return match.slice(1)
+ }
+ return ['ground0','普通地面']
+}
+function symbol(o){
+ if(o.type===10&&/crate|box/i.test(o.prefab||''))return 'propcrate'
+ return terrainInfo[o.type][1]
+}
+function tipContent(cell){
+ const item=surfaces(cell)[0]
+ if(!item)return ''
+ const name=item.type===8?'战利品':terrainInfo[item.type][0]
+ return name+' ('+cell[0]+', '+cell[1]+')'
+}
+function drawGround(c,i,occupied){
+ const [x,y,t]=c,[a,b]=xy(x,y),items=surfaces(c),[material]=floorOf(c,items)
+ const asset=pic(material)||pic('ground0')
+ const texture=asset?'<image href="'+asset+'" clip-path="url(#hexClip)" x="-34" y="-34" width="68" height="68" opacity=".69"/>':''
+ const tint=['#30465a','#715335','#942c30','#ac1866','#16899c','#337fcc','#726937','#422f23'][t]
+ let badges=items.slice(0,occupied?1:3).map((o,j)=>{
+  const icon=pic(symbol(o)),size=occupied?21:j?18:o.type===9?48:37
+  const dx=occupied?-17:j?15:j===0&&items.length>1?-5:0,dy=occupied?-15:j===1?-13:j===2?11:0
+  const bg=[9,6,7,8,14,4,13,22,28].includes(o.type)||occupied
+  const img=icon?'<image x="'+(-size/2)+'" y="'+(-size/2)+'" width="'+size+'" height="'+size+'" preserveAspectRatio="xMidYMid slice" clip-path="url(#badge'+size+')" href="'+icon+'"/>':'<text text-anchor="middle" fill="white" y="4" font-size="11">'+terrainInfo[o.type][0].slice(0,2)+'</text>'
+  return '<g transform="translate('+dx+' '+dy+')">'+(bg?'<circle r="'+(size*.46)+'" fill="#12202c" stroke="'+(o.type===9?'#ff936d':'#ccdfed')+'" stroke-width="1.6"/>':'')+img+'</g>'
+ }).join('')
+ const attr=' data-cell="'+i+'" transform="translate('+a+' '+b+')"'
+ return ['<g class="cell"'+attr+'><path d="'+hexPath+'" fill="'+tint+'"/>'+texture+'<path class="edge" d="'+hexPath+'" fill="'+tint+'" fill-opacity="'+(items.length?.32:.12)+'" stroke="'+(items.length?'#bdc9d1':'#668596')+'"/></g>',badges?'<g '+attr+' pointer-events="none"><g class="upright">'+badges+'</g></g>':'']
+}
+let hover=null
+function hideTip(){hover=null;$('tip').hidden=true}
+function showTip(target,x,y){
+ if(!data||drag)return hideTip()
+ const cell=target?.closest('[data-cell]'),unit=target?.closest('.unit')
+ let i=cell?Number(cell.dataset.cell):-1
+ if(unit){
+  const r=data.rows[Number(unit.dataset.i)]
+  if(r)i=data.cells.findIndex(c=>c[0]===r.x&&c[1]===r.y)
+ }
+ if(i<0)return hideTip()
+ const tip=$('tip')
+ const text=unit?(data.rows[Number(unit.dataset.i)].displayName||data.rows[Number(unit.dataset.i)].name.replace(/ID$/,'')):tipContent(data.cells[i]);if(!text)return hideTip();tip.textContent=text
+ hover={i,x,y,stamp}
+ tip.hidden=false
+ tip.style.left=Math.max(6,x+tip.offsetWidth+24>innerWidth?x-tip.offsetWidth-16:x+16)+'px'
+ tip.style.top=Math.max(6,Math.min(innerHeight-tip.offsetHeight-8,y+12))+'px'
+}
+map.onpointerleave=hideTip
+map.onpointercancel=hideTip
+function refreshTip(){if(hover)showTip(document.elementFromPoint(hover.x,hover.y),hover.x,hover.y)}
+
+function render(){
+ const {cells,rows}=data
+ const active=rows.find(r=>selected===key(r))
+ const ranks=orderRanks(rows)
+ for(const r of rows)r.order=ranks.get(r)
+ $('count').textContent=rows.length
+ $('empty').innerHTML=cells.length?'':'等待已揭示的地图'
+ let xs=[],ys=[]
+ const defs='<defs><filter id="softFloor" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3.1"/></filter><clipPath id="roundArt"><circle r="21"/></clipPath><clipPath id="hexClip"><path d="'+hexPath+'"/></clipPath>'+[18,21,37,48].map(d=>'<clipPath id="badge'+d+'"><circle r="'+(d/2)+'"/></clipPath>').join('')+'</defs>'
+ const occupied=new Set(rows.map(u=>hexKey(u.x,u.y)))
+ let badges='',unitBadges='',shadows=''
+ const shapes=cells.map((cell,i)=>{
+  let [x,y]=cell,[a,b]=xy(x,y);const screen=rotatePoint(a,b,turns);xs.push(screen[0]);ys.push(screen[1])
+  shadows+='<path d="'+hexPath+'" transform="translate('+a+' '+(b+3.2)+')" fill="#000" stroke="#000" stroke-width="3"/>'
+  const busy=occupied.has(hexKey(x,y)),[floor,badge]=drawGround(cell,i,busy)
+  if(busy)unitBadges+=badge;else badges+=badge
+  if(cell[6])return '<g opacity=".63">'+floor+'<path pointer-events="none" transform="translate('+a+' '+b+')" d="'+hexPath+'" fill="#7451b6" fill-opacity=".27" stroke="#c7baff" stroke-dasharray="5 3"/></g>'
+  return floor
+ }).join('')
+ if(xs.length){let x=Math.min(...xs),y=Math.min(...ys);full=[x-50,y-50,Math.max(...xs)-x+100,Math.max(...ys)-y+100];if(!box)setView([...full])}
+ const preview=forecastTurn(active)
+ map.innerHTML=defs+'<g id="plane"><g pointer-events="none" opacity=".23" filter="url(#softFloor)">'+shadows+'</g>'+shapes+preview.under+badges+rows.map((r,i)=>{
+ let [a,b]=xy(r.x,r.y),c=color(r),d=r.player?'M0 -23 22 0 0 22 -22 0Z':r.enemy?'M0 -23 22 16 -22 16Z':'M-20 0a20 20 0 1 0 40 0a20 20 0 1 0 -40 0'
+ return '<g class="unit" data-i="'+i+'" transform="translate('+a+' '+b+')">'+'<g class="upright">'+(r===active?'<circle r="27" fill="none" stroke="white" stroke-width="2" stroke-dasharray="5 3"/>':'')+token(r,i,c,d)+healthBar(r,preview.changes?.get(r))+'</g></g>'}).join('')+unitBadges+changeLabels(preview.changes)+'</g>'
+ orient()
+ refreshTip()
+ drawForecast()
+ $('list').innerHTML=rows.map((r,i)=>'<button data-i="'+i+'" class="'+(r===active?'selected':'')+'"><strong style="color:'+color(r)+'">'+icon(r)+'</strong>'+(r.portrait?'<img alt="" src="'+r.portrait+'.png">':'')+'<span>'+label(r)+(r.boss?' · 首领':r.elite?' · 精英':'')+currentLine(r)+'</span>'+r.hp+'/'+r.max+'</button>').join('')
+ const forecast=preview.panel?'<div class="preview"><strong>本轮行动预估</strong>'+preview.panel+'<small>按未行动单位顺序估算。红段扣血，黄段回血。玩家后续操作、同速顺序、特殊触发和洗牌可能改变结果。</small></div>':''
+ $('detail').innerHTML=active?(active.portrait?'<img class="portrait" alt="" src="'+active.portrait+'.png">':'')+'<h3>'+label(active)+' <small>'+(active.hidden?'门后预览':active.done?'已行动':active.active?'行动中':'待行动')+'</small></h3>'+forecast+(active.player?playerCards(active)+'<small>普通攻击 · 修正牌顺序</small>'+pileHtml(data.players.find(p=>p.name===active.name)?.groups||[]):card(active.predicted?'本轮预计 · 先攻':'本轮行动 · 先攻',active.current,active.reason,active.elite)+card('下轮预计 · 先攻',active.upcoming,active.reason,active.elite)+'<small>按当前牌库顺序显示。未知的洗牌结果不作预测。</small>'+((active.enemy||active.ally)?enemyHtml(active.deckIndex):'')):''
+}
+document.onclick=e=>{let t=e.target.closest('[data-i]');if(t&&data){tab(false);hideTip();selected=key(data.rows[t.dataset.i]);render();if(t.closest('.unit'))document.querySelector('aside').scrollTop=0}}
+const effects={Air:'风',Ice:'冰',Fire:'火',Earth:'土',Dark:'暗',Light:'光',Brittle:'脆弱',AddTarget:'增加目标',Damage1Trap:'伤害陷阱 1',DamageIfTargetMoves:'目标移动时受伤',Heal2Trap:'治疗陷阱 2',Self:'自身',Ally:'队友','1Ally':'一名队友',Ward:'守护',RefreshItem:'刷新物品',CreateIce:'生成冰面',Regenerate:'再生',Attack2Rolling:'额外攻击 2',Shield:'护盾',Pierce:'穿透',Curse:'诅咒',Bless:'祝福',Pressure:'压力',TrophyToken:'战利品标记',Resonance:'共鸣',Damage1Range1:'相邻伤害 1',ShowNextAbilityCard:'查看下张行动牌',AddAttack1ForEachAllyAdjToTarget:'目标身旁每名友军增加 1 攻击',Heal2BlessAlly:'队友治疗 2 和祝福',ImproveTrapDamage2OrHeal2:'陷阱伤害或治疗 +2',KillSummon:'消灭召唤物',PushOrPull:'推或拉',Strengthen:'强化'}
+function modText(id,math){
+ const value=math.replace('*','×')
+ const words=id.replace(/^AMC_/,'').replace(/_R_(BannerSpear|Frozen_?Fist|PainConduit)$/,'').split('_').filter(x=>!['Basic','R','Shuffle','Reduced','Randomness'].includes(x)&&!/^([MPT]\d+)$/.test(x))
+ return [value,...words.map(w=>{
+   const [,key,n]=w.match(/^(.*?)(\d*)$/)
+   return effects[w]||((effects[key]||types[key]||key)+(n?' '+n:''))
+ })].join(' ')
+}
+
+const enemyMods={"AMC_AddAttack1ForEachAllyAdjToTarget_P1":["+1",0,0],"AMC_AddTarget":["+0",0,0],"AMC_AddTarget_R":["+0",1,0],"AMC_Air":["+0",0,0],"AMC_Air_Dark_P0":["+0",0,0],"AMC_Air_Earth_Dark_M1":["-1",0,0],"AMC_Air_Earth_P0":["+0",0,0],"AMC_Air_Light_P2":["+2",0,0],"AMC_Air_P0":["+0",0,0],"AMC_Air_P1":["+1",0,0],"AMC_Air_R":["+0",1,0],"AMC_Basic_M1":["-1",0,0],"AMC_Basic_M2":["-2",0,0],"AMC_Basic_M2_Shuffle":["-2",0,1],"AMC_Basic_P0":["+0",0,0],"AMC_Basic_P1":["+1",0,0],"AMC_Basic_P2":["+2",0,0],"AMC_Basic_P2_Shuffle":["+2",0,1],"AMC_Basic_P3":["+3",0,0],"AMC_Basic_P4":["+4",0,0],"AMC_Basic_T0":["×0",0,1],"AMC_Basic_T2":["×2",0,1],"AMC_Brittle_P0":["+0",0,0],"AMC_Brittle_T2":["×2",0,0],"AMC_ConsumeInfuseWild":["+0",0,0],"AMC_CreateIce_P2":["+2",0,0],"AMC_CreateLimitedHazardous_P0":["+0",0,0],"AMC_Curse_P0":["+0",0,0],"AMC_Curse_P1":["+1",0,0],"AMC_Curse_P2":["+2",0,0],"AMC_Curse_R":["+0",1,0],"AMC_Curse2_M2":["-2",0,0],"AMC_Damage1Range1_P0":["+0",0,0],"AMC_Damage1Trap_P0":["+0",0,0],"AMC_DamageIfTargetMoves_P0":["+0",1,0],"AMC_Dark_M1":["-1",0,0],"AMC_Dark_P1":["+1",0,0],"AMC_Dark_P2":["+2",0,0],"AMC_Dark_R":["+0",1,0],"AMC_Disarm_P0":["+0",0,0],"AMC_Disarm_P1":["+1",0,0],"AMC_Disarm_P1_R":["+1",1,0],"AMC_Disarm_R":["+0",1,0],"AMC_Earth":["+0",0,0],"AMC_EarthDark_P0":["+0",0,0],"AMC_EarthOrDark_P2":["+2",0,0],"AMC_Earth_P0":["+0",0,0],"AMC_Earth_R":["+0",1,0],"AMC_Fire":["+0",0,0],"AMC_Fire_P0":["+0",0,0],"AMC_Fire_P2":["+2",0,0],"AMC_Fire_R":["+0",1,0],"AMC_FireAir_P1":["+1",0,0],"AMC_FireEarth_P1":["+1",0,0],"AMC_Heal1_1Ally":["+0",0,0],"AMC_Heal1_1Ally_R":["+0",1,0],"AMC_Heal1_R":["+0",1,0],"AMC_Heal1_R_FrozenFist":["+0",1,0],"AMC_Heal1_R_PainConduit":["+0",1,0],"AMC_Heal1_Self_P1":["+1",0,0],"AMC_Heal1_TBoneshaper_R":["+0",1,0],"AMC_Heal1_Ward_1Ally_R":["+0",1,0],"AMC_Heal2_P1":["+1",0,0],"AMC_Heal2_Self_P1":["+1",0,0],"AMC_Heal2BlessAlly_P0_R":["+0",1,0],"AMC_Heal2Trap_P0":["+0",0,0],"AMC_Heal3_R":["+0",1,0],"AMC_Ice":["+0",0,0],"AMC_Ice_Air_P1":["+1",0,0],"AMC_Ice_Earth_P1":["+1",0,0],"AMC_Ice_P0":["+0",0,0],"AMC_Ice_P2":["+2",0,0],"AMC_Immobilize_P0":["+0",0,0],"AMC_Immobilize_P1":["+1",0,0],"AMC_Immobilize_P1_R":["+1",1,0],"AMC_Immobilize_P2":["+2",0,0],"AMC_Immobilize_R":["+0",1,0],"AMC_ImproveTrapDamage2OrHeal2_P0":["+0",0,0],"AMC_InfuseOneWaning_P0_R":["+0",1,0],"AMC_Invisible_P0":["+0",0,0],"AMC_Invisible_P1":["+1",0,0],"AMC_Invisible_R":["+0",1,0],"AMC_KillSummon_P1":["+1",0,0],"AMC_Light_R":["+0",1,0],"AMC_M1Gain1TT":["-1",0,0],"AMC_M3":["-3",0,0],"AMC_M4":["-4",0,0],"AMC_MoveTrackerBackOneSlot":["+0",0,0],"AMC_Muddle_P1_R":["+1",1,0],"AMC_Muddle_P2":["+2",0,0],"AMC_Muddle_P3":["+3",0,0],"AMC_Muddle_R":["+0",1,0],"AMC_P0_Attack2Rolling":["+0",1,0],"AMC_P0_ControlSummonMove2":["+0",0,0],"AMC_P1_ModeTransfer":["+1",0,0],"AMC_P1_Or_P2_IfPlayedTideThisRound":["+1",0,0],"AMC_P1_R":["+1",1,0],"AMC_P2_R":["+2",1,0],"AMC_P3":["+3",0,0],"AMC_P4":["+4",0,0],"AMC_PActiveInfusionCards_R":["+0",1,0],"AMC_Pierce3_R":["+0",1,0],"AMC_PNumNegativeConditions":["+0",0,0],"AMC_Poison_P0":["+0",0,0],"AMC_Poison_P1":["+1",0,0],"AMC_Poison_P2":["+2",0,0],"AMC_Poison_R":["+0",1,0],"AMC_Pressure_P0":["+0",0,0],"AMC_Pull1_R":["+0",1,0],"AMC_Push1_P1":["+1",0,0],"AMC_Push1_P2":["+2",0,0],"AMC_Push1_R":["+0",1,0],"AMC_Push2_R":["+0",1,0],"AMC_Push3_P1":["+1",0,0],"AMC_PushOrPull2_R":["+0",1,0],"AMC_RefreshItem":["+0",0,0],"AMC_Regenerate1_R":["+1",1,0],"AMC_Regenerate2_R":["+2",1,0],"AMC_Resonance_P1":["+1",0,0],"AMC_Retaliate2_P0_R":["+0",1,0],"AMC_Shield1_P1":["+1",0,0],"AMC_Shield1_P1_R":["+1",1,0],"AMC_Shield1_R":["+0",1,0],"AMC_Shield1_R_BannerSpear":["+0",1,0],"AMC_Shield1_R_Frozen_Fist":["+1",1,0],"AMC_ShowNextAbilityCard_P0":["+0",0,0],"AMC_Strengthen_Ally_P1":["+1",0,0],"AMC_Stun":["+0",0,0],"AMC_Stun_M1":["-1",0,0],"AMC_Stun_P0":["+0",0,0],"AMC_Stun_R":["+0",1,0],"AMC_TrophyToken_P1":["+1",0,0],"AMC_Wound_P0":["+0",0,0],"AMC_Wound_P1":["+1",0,0],"AMC_Wound_P2":["+2",0,0],"AMC_Wound_R":["+0",1,0],"Bless":["×2",0,0],"Curse":["×0",0,0],"Reduced_Randomness_Bless":["+2",0,0],"Reduced_Randomness_Curse":["-2",0,0]}
+function enemyPile(ids){
+ const cards=[]
+ for(const id of ids){
+  const m=enemyMods[id]
+  if(!Array.isArray(m)){cards.push({id,math:'未知修正'});break}
+  cards.push({id,math:m[0],rolling:!!m[1],shuffle:!!m[2]})
+ }
+ return chains(cards)
+}
+function chains(cards){
+ const groups=[]
+ let group=[]
+ for(const card of cards){
+  group.push({...card,text:modText(card.id,card.math)})
+  if(!card.rolling){groups.push(group);group=[]}
+ }
+ if(group.length)groups.push(group)
+ return groups
+}
+function lootOrder(deck,count){
+ const result=[]
+ for(const n of deck){
+  if(n===0)break
+  if(n<=20)result.push('钱币 ×'+(n<=12?1:n<=18?2:3))
+  else if(n<=32)result.push(['箭藤','斧果','尸菇','焰果','岩根','雪蓟'][Math.floor((n-21)/2)]+' ×1')
+  else if(n<=57){
+   let base=n<42?33:n<50?42:50
+   let bonus=n<base+(base===33?4:3)?count<=3:n<base+(base===33?7:6)&&count<3
+   result.push(({33:'皮革',42:'木材',50:'金属'})[base]+' ×'+(bonus?2:1))
+  }else result.push(n===58?'随机物品':'特殊牌 #'+n)
+ }
+ return result
+}
+function pileHtml(groups){
+ if(!groups.length)return '<small>等待牌库更新</small>'
+ return groups.map((g,i)=>'<div class="chain"><small>'+(i?i+1:'下次')+'</small><div>'+g.map(c=>'<span class="chip '+cardMark(c)+(c.rolling?' rolling':'')+'" title="'+escapeText(c.id)+'">'+escapeText(c.text)+(c.rolling?' ↻':'')+(c.shuffle?' · 洗牌':'')+'</span>').join(' → ')+(g.at(-1).rolling?' → 待重洗':'')+'</div></div>').join('')
+}
+function enemyHtml(i){
+ return '<div class="kicker">'+(['敌方','敌方二','友军'][i])+'攻击修正 · 阵营共用</div>'+pileHtml(data.enemies[i])
+}
+function drawForecast(){
+ const players=data.players
+ const closed=[...$('draws').querySelectorAll('details')].map(d=>!d.open)
+ $('draws').innerHTML='<div class="kicker">公共战利品牌库 · 剩余 '+data.loot.length+' 张</div><div class="loot">'+(data.loot.map((l,i)=>'<span class="chip">'+(i?i+1+'. ':'下次 ')+escapeText(l)+'</span>').join('')||'无剩余牌')+'</div><small>按拾取顺序抽取。数量为基础值，未计入奖励和强化。</small>'+data.enemies.map((_,i)=>data.rows.some(r=>(r.enemy||r.ally)&&r.deckIndex===i)?enemyHtml(i):'').join('')+'<div class="kicker">玩家攻击修正 · 普通抽取</div>'+players.map((p,i)=>'<details '+(closed[i]?'':'open')+'><summary>'+escapeText(p.displayName||p.name.replace(/ID$/,''))+'</summary>'+pileHtml(p.groups)+'</details>').join('')+'<small>↻ 表示连抽，箭头右侧为后续牌。按实时牌序显示，优势、劣势、技能和洗牌会改变实际抽取。</small>'
+}
+function tab(draw){
+ $('draws').hidden=!draw;$('units').hidden=draw
+ $('goUnits').classList.toggle('selected',!draw);$('goDraws').classList.toggle('selected',draw)
+}
+$('goUnits').onclick=()=>tab(false)
+$('goDraws').onclick=()=>tab(true)
+
+function wait(){
+ if(stamp&&Date.now()-stamp<15000)return
+
+ $('empty').innerHTML='<strong>等待战场数据</strong><small>请保持 FHViewer 窗口打开，并在本机进入战斗</small>'
+ hideTip()
+ for(let id of ['draws','map','list','detail'])$(id).replaceChildren()
+ $('count').textContent='0';data=box=full=null
+}
+let showBehind=false,latestBoard=null
+function displayBoard(state){
+ latestBoard=state
+ data=showBehind?state:{...state,cells:state.cells.filter(c=>!c[6]),rows:state.rows.filter(u=>!u.hidden)}
+ render()
+}
+$('behind').onclick=()=>{
+ showBehind=!showBehind
+ $('behind').textContent='门后预览 · '+(showBehind?'开':'关')
+ $('behind').setAttribute('aria-pressed',String(showBehind))
+ hideTip();box=null
+ if(data)displayBoard(latestBoard)
+}
+window.receive=(time,state)=>{
+ if(Date.now()-time>15000||time===stamp&&data)return
+ if(!data||state.scenario!==data.scenario){stopTurn();selected=null;box=null;turns=0}
+ state.enemies=state.enemies.map(enemyPile)
+ state.loot=lootOrder(state.loot,state.partySize)
+ for(const p of state.players)p.groups=chains(p.cards)
+ stamp=time;displayBoard(state)
+}
+function poll(){wait();let s=document.createElement('script');s.src='state.js?t='+Date.now();s.onload=s.onerror=()=>s.remove();document.head.append(s)}
+poll();setInterval(poll,1000)
+</script></html>
