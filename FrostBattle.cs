@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -11,8 +10,6 @@ using System.Linq;
 
 // Layout from the matching x64 Unity Mono runtime and ScenarioRuleLibrary metadata.
 sealed class FrostBattle : IDisposable {
-    const string Rules="6FB409F24945E0C105420D20623289E4773A17108DA2BC4F1519975604E51C4F";
-    const string Mono="6CB85FC2490E13A18681334133A557210699CFA469A01F2C4088B6A2CB9F51FF";
     [StructLayout(LayoutKind.Sequential)] struct Region {
         public long start,allocation; public uint protection,pad; public long size;
         public uint state,access,kind,reserved;
@@ -24,18 +21,10 @@ sealed class FrostBattle : IDisposable {
     readonly IntPtr handle;
     long root;
     public void Dispose(){CloseHandle(handle);}
-    static string Hash(string p) {
-        using(var f=File.OpenRead(p)) using(var h=SHA256.Create())
-            return BitConverter.ToString(h.ComputeHash(f)).Replace("-","");
-    }
     public FrostBattle(Process game) {
         string file=game.MainModule.FileName;
         if(!String.Equals(Path.GetFileName(file),"Frosthaven.exe",StringComparison.OrdinalIgnoreCase))
             throw new IOException("仅支持 Frosthaven.exe");
-        string dir=Path.GetDirectoryName(file);
-        if(Hash(Path.Combine(dir,@"Frosthaven_Data\Managed\ScenarioRuleLibrary.dll"))!=Rules ||
-           Hash(Path.Combine(dir,@"MonoBleedingEdge\EmbedRuntime\mono-2.0-bdwgc.dll"))!=Mono)
-            throw new IOException("此版本的游戏规则库或 Mono 布局尚未支持。");
         handle=OpenProcess(0x0410,false,game.Id); // QUERY_INFORMATION | VM_READ
         if(handle==IntPtr.Zero) throw new IOException("无法只读访问游戏进程。");
     }
@@ -56,6 +45,61 @@ sealed class FrostBattle : IDisposable {
         long klass=Ptr(Ptr(obj));
         byte[] n=Bytes(Ptr(klass+72),48);
         return Encoding.ASCII.GetString(n,0,Array.IndexOf(n,(byte)0)<0?48:Array.IndexOf(n,(byte)0));
+    }
+    // Unity Mono x64. Resolve instance fields once per live class, including its base classes.
+    // Do not carry metadata addresses across process restarts.
+    sealed class Layout {
+        public readonly Dictionary<string,int> offsets=new Dictionary<string,int>();
+        public int size;
+    }
+    readonly Dictionary<long,Layout> layouts=new Dictionary<long,Layout>();
+    Layout Resolve(long klass,int depth){
+        Layout result;
+        if(layouts.TryGetValue(klass,out result))return result;
+        if(!Aligned(klass)||depth>16)throw new InvalidDataException("无法识别 Mono 类型");
+        var header=Bytes(klass,260);
+        int count=I(header,256);
+        if(count<0||count>4096)throw new InvalidDataException("无法读取 Mono 字段表");
+        result=new Layout();
+        long parent=Q(header,48);
+        if(parent!=0){
+            var inherited=Resolve(parent,depth+1);
+            foreach(var pair in inherited.offsets)result.offsets.Add(pair.Key,pair.Value);
+            result.size=inherited.size;
+        }
+        if(count>0){
+            var table=Bytes(Q(header,152),count*32);
+            for(int i=0;i<table.Length;i+=32){
+                int offset=I(table,i+24);
+                if(offset<16||offset>65528||Q(table,i+16)!=klass)continue;
+                var raw=Bytes(Q(table,i+8),128);
+                int length=Array.IndexOf(raw,(byte)0);
+                if(length<=0)continue;
+                string key=Encoding.UTF8.GetString(raw,0,length);
+                if(key.StartsWith("<")&&key.EndsWith(">k__BackingField"))key=key.Substring(1,key.IndexOf('>')-1);
+                result.offsets[key]=offset;
+                result.size=Math.Max(result.size,offset+8);
+            }
+        }
+        layouts.Add(klass,result);
+        return result;
+    }
+    struct Fields {
+        public Dictionary<string,int> offsets;
+        public byte[] data;
+        int Offset(string name){
+            int pos;
+            if(!offsets.TryGetValue(name,out pos))throw new InvalidDataException("找不到战局字段 "+name);
+            return pos;
+        }
+        public long Ref(string name){return Q(data,Offset(name));}
+        public int Int(string name,int delta=0){return I(data,Offset(name)+delta);}
+        public bool Flag(string name){return data[Offset(name)]!=0;}
+    }
+    Fields ReadFields(long obj){
+        var layout=Resolve(Ptr(Ptr(obj)),0);
+        if(layout.size==0)throw new InvalidDataException("未读取到战局字段");
+        return new Fields{data=Bytes(obj,layout.size),offsets=layout.offsets};
     }
     string Text(long str){
         if(str==0)return "";
@@ -106,22 +150,22 @@ sealed class FrostBattle : IDisposable {
     // The rule library stores modifiers on the card and the unit's current stats on its class.
     object ActionData(long action,byte[] stats,int initiative,string name,bool shuffle){
         var actions=new List<object>();
-        if(action!=0)foreach(long ability in Items(Ptr(action+16))){
-            byte[] a=Bytes(ability,856);
-            int type=I(a,700);
+        if(action!=0)foreach(long ability in Items(ReadFields(action).Ref("m_Abilities"))){
+            var a=ReadFields(ability);
+            int type=a.Int("AbilityType");
             string kind=type>=0&&type<kinds.Length?kinds[type]:ClassName(ability).Replace("CAbility","");
-            int value=I(a,824),range=I(a,832)+I(a,840),targets=I(a,844)+I(a,852);
-            if(a[744]==0)value+=type==2||a[743]!=0?I(stats,68):type==1?I(stats,64):0;
-            if(a[745]==0 && type==2)range+=I(stats,72);
-            if(a[746]==0 && type==2)targets=I(stats,76);
+            int value=a.Int("m_Strength"),range=a.Int("m_Range")+a.Int("m_RangeBuff"),targets=a.Int("m_NumberTargets")+a.Int("m_TargetCountBuff");
+            if(!a.Flag("StrengthIsBase"))value+=type==2||a.Flag("AddAttackBaseStat")?I(stats,68):type==1?I(stats,64):0;
+            if(!a.Flag("RangeIsBase") && type==2)range+=I(stats,72);
+            if(!a.Flag("TargetIsBase") && type==2)targets=I(stats,76);
             int filter=0;
-            long filters=Q(a,64);
+            long filters=a.Ref("AbilityFilter");
             if(filters!=0)foreach(long f in Items(Ptr(filters+16))){
                 var flags=Bytes(f+392,21);
                 if(flags[20]==0)filter|=I(flags,0);
             }
             var area=new List<int[]>();
-            long effect=Q(a,168);
+            long effect=a.Ref("AreaEffect");
             bool melee=false,flip=false;
             if(effect!=0){
                 var e=Bytes(effect,35);
@@ -133,38 +177,39 @@ sealed class FrostBattle : IDisposable {
                     if((flags&1)!=0)area.Add(new[]{I(cell,0),I(cell,4),flags});
                 }
             }
-            bool jump=type==1&&ClassName(ability)=="CAbilityMove"&&Bytes(ability+1112,1)[0]!=0;
-            int pierce=type==2&&ClassName(ability)=="CAbilityAttack"?I(Bytes(ability+1056,4),0):0;
+            bool jump=type==1&&ClassName(ability)=="CAbilityMove"&&a.Flag("m_Jump");
+            int pierce=type==2&&ClassName(ability)=="CAbilityAttack"?a.Int("Pierce"):0;
             actions.Add(new {kind,value,pierce,range=Math.Max(0,range),targets=Math.Max(1,targets),
-                mode=I(a,716),filter,area,melee,flip,jump,attached=a[820]!=0||a[822]!=0||a[742]!=0});
+                mode=a.Int("Targeting"),filter,area,melee,flip,jump,attached=a.Flag("m_IsSubAbility")||a.Flag("m_IsModifierAbility")||a.Flag("IsInlineSubAbility")});
         }
         return new {name,initiative,shuffle,actions};
     }
     object Card(long p,byte[] stats,Art art){
         if(p==0)return null;
-        var b=Bytes(p,89);
-        long info=Q(b,80);
+        var b=ReadFields(p);
+        long info=b.Ref("m_monsterCardYML");
         string name=info==0?"":Text(Ptr(info+32));
-        if(name=="")name=Text(Q(b,24));
-        if(name=="")name="行动牌 #"+I(b,32);
-        return ActionData(Q(b,72),stats,info==0?0:I(Bytes(info+44,4),0),art.Title(name),b[88]!=0);
+        if(name=="")name=Text(b.Ref("m_StringID"));
+        if(name=="")name="行动牌 #"+b.Int("ID");
+        return ActionData(b.Ref("m_Action"),stats,info==0?0:I(Bytes(info+44,4),0),art.Title(name),b.Flag("m_Shuffle"));
     }
     long Pool(long cls,Dictionary<string,long> classes){
         // CardsPoolClass may not be cached yet during selection.
         for(int n=0;n<2;n++){
-            long shared=Ptr(cls+168);
+            var monster=ReadFields(cls);
+            long shared=monster.Ref("m_CardsPoolClass");
             if(shared!=0)return shared;
-            long yml=Ptr(cls+144);
+            long yml=monster.Ref("m_MonstersYML");
             if(yml!=0&&classes.TryGetValue(Text(Ptr(yml+64)),out shared))return shared;
-            long normal=Ptr(cls+152);
+            long normal=monster.Ref("m_NonEliteVariant");
             if(normal==0)return cls;
             cls=normal;
         }
         return cls;
     }
-    object Basic(byte[] c,byte[] stats){
-        long actions=Q(c,128);
-        int level=I(c,196);
+    object Basic(Fields c,byte[] stats){
+        long actions=c.Ref("m_BaseActions");
+        int level=c.Int("m_MonsterStatLevel");
         if(actions==0||level<0||level>=Ptr(actions+24))return null;
         long action=Ptr(actions+32+8*level);
         return action==0?null:ActionData(action,stats,0,"基础行动",false);
@@ -209,12 +254,12 @@ sealed class FrostBattle : IDisposable {
         const int Blocked=1, Edge=2;
         return (I(Bytes(hex+40,4),0)&(Blocked|Edge))==0?visible:null;
     }
-    object[] ReadCell(byte[] t,Room first,Room second,int standard){
-        bool water=t[72]!=0||(first!=null&&first.water)||(second!=null&&second.water);
-        bool ice=t[75]!=0||(first!=null&&first.ice)||(second!=null&&second.ice);
-        bool difficult=t[74]!=0,hazard=t[73]!=0,block=false,trap=false,solid=false;
+    object[] ReadCell(Fields t,Room first,Room second,int standard){
+        bool water=t.Flag("TreatAsWater")||(first!=null&&first.water)||(second!=null&&second.water);
+        bool ice=t.Flag("TreatAsIce")||(first!=null&&first.ice)||(second!=null&&second.ice);
+        bool difficult=t.Flag("TreatAsDifficult"),hazard=t.Flag("TreatAsHazardous"),block=false,trap=false,solid=false;
         var items=new List<object>();
-        foreach(var prop in Items(Q(t,48))){
+        foreach(var prop in Items(t.Ref("m_Props"))){
             var h=Bytes(prop,192);
             if(h[178]!=0)continue;
             string kind=ClassName(prop);
@@ -241,11 +286,11 @@ sealed class FrostBattle : IDisposable {
         }
         int terrain=solid?7:block?1:trap?2:hazard?3:water?4:ice?5:difficult?6:0;
         int layers=(water?1:0)|(ice?2:0)|(difficult?4:0)|(hazard?8:0);
-        return new object[]{I(t,64),I(t,68),terrain,items,(first??second).name,layers,(first??second).hidden};
+        return new object[]{t.Int("m_ArrayIndex"),t.Int("m_ArrayIndex",4),terrain,items,(first??second).name,layers,(first??second).hidden};
     }
     // The zero delimiter separates available loot from cards already taken.
-    int[] RemainingLoot(long state){
-        long list=Ptr(state+344);
+    int[] RemainingLoot(Fields live){
+        long list=live.Ref("LootDeck");
         if(list==0)return new int[0];
         byte[] head=Bytes(list+16,12);
         int n=I(head,8);
@@ -255,13 +300,13 @@ sealed class FrostBattle : IDisposable {
     }
     object ReadSelection(long unit,long cls,Art art,ref int initiative,out int secondary){
         bool locked=initiative!=999;
-        var state=Bytes(cls,322);
-        var actor=Bytes(unit,1088);
-        bool rest=state[321]!=0||actor[1050]!=0;
-        bool slow=I(actor,1084)==2;
-        long lead=Q(state,240),other=Q(state,248);
-        var committed=Items(Q(state,120)).ToList();
-        var round=Items(Q(state,128)).ToList();
+        var state=ReadFields(cls);
+        var actor=ReadFields(unit);
+        bool rest=state.Flag("m_LongRest")||actor.Flag("IsLongRestSelected");
+        bool slow=actor.Int("m_Agility")==2;
+        long lead=state.Ref("m_InitiativeAbilityCard"),other=state.Ref("m_SubInitiativeAbilityCard");
+        var committed=Items(state.Ref("m_RoundAbilityCardsSelectedInCardSelection")).ToList();
+        var round=Items(state.Ref("m_RoundAbilityCards")).ToList();
         var chosen=committed.Count>0&&(locked||round.Count==0)?committed:round;
         if(lead!=0 && chosen.Contains(lead)){chosen.Remove(lead);chosen.Insert(0,lead);}
         if(other!=0 && chosen.Count>1 && other!=chosen[0] && chosen.Contains(other)){
@@ -285,17 +330,17 @@ sealed class FrostBattle : IDisposable {
             cards.Add(new {title,speed});
         }
         if(!locked){
-            int bonus=state[72]!=0?I(state,76):0;
-            int value=state[64]!=0?I(state,68):rest?99:primary;
+            int bonus=state.Flag("m_TempInitiativeBonus")?state.Int("m_TempInitiativeBonus",4):0;
+            int value=state.Flag("m_TempSetInitiative")?state.Int("m_TempSetInitiative",4):rest?99:primary;
             if(value!=999)initiative=value+bonus+(slow&&!rest?30:0);
         }
         return new {cards,rest,slow,locked,confirmed=committed.Count>0};
     }
     object PlayerDraws(long unit,Art art){
-        long cls=Ptr(unit+672);
+        long cls=ReadFields(unit).Ref("m_Class");
         if(cls==0)return null;
         var cards=new List<object>();
-        foreach(long card in Items(Ptr(cls+224))){
+        foreach(long card in Items(ReadFields(cls).Ref("m_AttackModifierCards"))){
             var b=Bytes(card,132);
             // Nullable<bool> stores hasValue followed by value in this Mono build.
             cards.Add(new {id=Text(Q(b,24)),math=Text(Q(b,32)),
@@ -308,16 +353,19 @@ sealed class FrostBattle : IDisposable {
         return deck==0?new string[0]:Items(Ptr(deck+24)).Select(Text).ToArray();
     }
     public object Sample(Art art){
+        if(root!=0&&!Valid(root))root=0;
         if(root==0)root=Locate();
         if(root==0||!Valid(root))return null;
         var manager=Bytes(root,96);
         long state=Q(manager,32),game=Q(manager,80),tiles=Q(manager,72);
-        int round=I(Bytes(state+508,4),0),size=I(manager,56)*I(manager,60);
+        var live=ReadFields(state);
+        var scenario=ReadFields(game);
+        int round=live.Int("RoundNumber"),size=I(manager,56)*I(manager,60);
         if(size<=0||size>1024*1024)throw new InvalidDataException();
         var refs=Bytes(tiles+32,size*8);
         var rooms=new Dictionary<long,Room>();
-        long setup=Ptr(state+448);
-        string scene=Text(Ptr(state+64));
+        long setup=live.Ref("ScenarioSetup");
+        string scene=Text(live.Ref("BackgroundSceneName"));
         int standard=setup==0?-1:I(Bytes(setup+108,4),0);
         int hazardDamage=setup==0?-1:I(Bytes(setup+112,4),0);
         var cells=new List<object[]>();
@@ -326,60 +374,61 @@ sealed class FrostBattle : IDisposable {
         for(int i=0;i<refs.Length;i+=8){
             long tile=Q(refs,i);
             if(tile==0)continue;
-            var t=Bytes(tile,76);
-            var first=PlayableRoom(Q(t,16),Q(t,24),rooms);
-            var second=PlayableRoom(Q(t,32),Q(t,40),rooms);
+            var t=ReadFields(tile);
+            var first=PlayableRoom(t.Ref("m_HexMap"),t.Ref("m_Hex"),rooms);
+            var second=PlayableRoom(t.Ref("m_Hex2Map"),t.Ref("m_Hex2"),rooms);
             if(first==null&&second==null)continue;
             // Shared tiles stay active while either playable side is revealed.
             bool hidden=(first==null||first.hidden)&&(second==null||second.hidden);
-            if(hidden)hiddenTiles.Add(Q(t,64));
+            if(hidden)hiddenTiles.Add(t.Ref("m_ArrayIndex"));
             else{
                 if(first!=null&&first.hidden)first=null;
                 if(second!=null&&second.hidden)second=null;
             }
             cells.Add(ReadCell(t,first,second,standard));
-            visible.Add(Q(t,64));
+            visible.Add(t.Ref("m_ArrayIndex"));
         }
         var classes=new Dictionary<string,long>(StringComparer.OrdinalIgnoreCase);
-        long managerState=Ptr(state+200);
+        long managerState=live.Ref("EnemyClassManager");
         if(managerState!=0)foreach(var entry in Items(Ptr(managerState+48))){
             long cached=Ptr(entry+40);
             if(cached!=0)classes[Text(Ptr(entry+16))]=cached;
         }
-        for(int slot=152;slot<=184;slot+=8)foreach(long unit in Items(Ptr(game+slot))){
-            long original=Ptr(unit+672);
+        var groups=new[]{"m_Players","m_Enemies","m_HeroSummons","m_AllyMonsters","m_Enemy2Monsters","m_NeutralMonsters"};
+        for(int slot=1;slot<groups.Length;slot++)foreach(long unit in Items(scenario.Ref(groups[slot]))){
+            long original=ReadFields(unit).Ref("m_Class");
             if(original!=0)classes[Text(Ptr(original+16))]=original;
         }
         classes.Remove("");
-        var players=Items(Ptr(game+144)).Select(u=>PlayerDraws(u,art)).Where(p=>p!=null).ToArray();
-        var loot=RemainingLoot(state);
-        long party=Ptr(state+128);
+        var players=Items(scenario.Ref(groups[0])).Select(u=>PlayerDraws(u,art)).Where(p=>p!=null).ToArray();
+        var loot=RemainingLoot(live);
+        long party=live.Ref("Players");
         int partySize=party==0?players.Length:I(Bytes(party+24,4),0);
         var placed=new HashSet<long>();
         var rows=new List<object>();
-        for(int slot=144;slot<=184;slot+=8)foreach(long unit in Items(Ptr(game+slot))){
-            var a=Bytes(unit,948);
-            if(a[845]!=0||a[846]!=0||!visible.Contains(Q(a,924)))continue;
-            bool player=slot==144;
-            long cls=Q(a,672)!=0?Q(a,672):Q(a,576);
+        for(int slot=0;slot<groups.Length;slot++)foreach(long unit in Items(scenario.Ref(groups[slot]))){
+            var a=ReadFields(unit);
+            if(a.Flag("PhasedOut")||a.Flag("Deactivated")||!visible.Contains(a.Ref("m_ArrayIndex")))continue;
+            bool player=slot==0;
+            long cls=a.Ref("m_Class")!=0?a.Ref("m_Class"):a.Ref("ClassOverride");
             if(cls==0)continue;
             string name=Text(Ptr(cls+16));
-            bool boss=false,elite=false,predicted=false,flying=a[819]!=0;
+            bool boss=false,elite=false,predicted=false,flying=a.Flag("Flying");
             string reason="无怪物牌组";
             object current=null,upcoming=null;
             int conditions=0;
             int positive=0,innatePierce=0,baseShield=0;
             bool invisible=false,advantage=false,defensive=false,immune=false;
-            int standee=ClassName(unit)=="CEnemyActor"?I(Bytes(unit+1024,4),0):999;
+            int standee=ClassName(unit)=="CEnemyActor"?a.Int("StandeeID"):999;
             bool targetedAdv=false,targetedDis=false;
-            if(Q(a,32)!=0){
-                var target=Bytes(Q(a,32),250);
+            if(a.Ref("AttackSummary")!=0){
+                var target=Bytes(a.Ref("AttackSummary"),250);
                 if(Q(target,24)==unit&&target[244]!=0){
                     targetedDis=target[248]!=0;
                     targetedAdv=target[249]!=0;
                 }
             }
-            long tokens=Q(a,624);
+            long tokens=a.Ref("m_Tokens");
             if(tokens!=0){
                 foreach(long pair in Items(Ptr(tokens+32))){
                     var debuff=Bytes(pair+16,21);
@@ -389,46 +438,47 @@ sealed class FrostBattle : IDisposable {
                 invisible=(positive&1)!=0;
             }
             if(!player&&ClassName(cls)=="CMonsterClass"){
-                var c=Bytes(cls,201);
-                boss=c[200]!=0;elite=Q(c,152)!=0;
-                var stats=Q(c,136)==0?new byte[110]:Bytes(Q(c,136),110);
+                var c=ReadFields(cls);
+                boss=c.Flag("m_Boss");elite=c.Ref("m_NonEliteVariant")!=0;
+                var stats=c.Ref("m_CurrentMonsterStat")==0?new byte[110]:Bytes(c.Ref("m_CurrentMonsterStat"),110);
                 flying|=stats[100]!=0;
                 advantage=stats[101]!=0;defensive=stats[102]!=0;immune=stats[103]!=0;
                 baseShield=I(stats,80);innatePierce=I(stats,92);
-                long pool=Pool(cls,classes);
-                long special=ClassName(unit)=="CEnemyActor"?Ptr(unit+1008):0;
-                long revealed=Ptr(pool+120);
+                var pool=ReadFields(Pool(cls,classes));
+                long special=ClassName(unit)=="CEnemyActor"?a.Ref("OverrideRoundAbilityCard"):0;
+                long revealed=pool.Ref("m_RoundAbilityCard");
                 long first=special!=0?special:revealed;
-                var deck=Items(Ptr(pool+104)).Where(p=>p!=first).Take(2).ToArray();
+                var deck=Items(pool.Ref("m_AbilityCards")).Where(p=>p!=first).Take(2).ToArray();
                 if(first==0&&deck.Length>0){first=deck[0];predicted=true;}
                 current=Card(first,stats,art);
                 if(first==0){
-                    bool fixedAction=!Items(Ptr(pool+88)).Any()&&!Items(Ptr(pool+112)).Any();
+                    bool fixedAction=!Items(pool.Ref("m_AbilityCardsPool")).Any()&&!Items(pool.Ref("m_DiscardedAbilityCards")).Any();
                     if(fixedAction)current=Basic(c,stats);
                     reason=current!=null?"使用基础行动":fixedAction?"暂无可读牌组":"等待重洗牌库";
-                }else if(Bytes(first+88,1)[0]!=0)reason="回合末洗牌，顺序未定";
+                }else if(ReadFields(first).Flag("m_Shuffle"))reason="回合末洗牌，顺序未定";
                 else{
                     int next=predicted?1:0;
                     if(next<deck.Length)upcoming=Card(deck[next],stats,art);
                     reason=upcoming==null?"牌库已空，等待重洗":"";
                 }
             }
-            int initiative=a[808]!=0?I(a,812):999;
+            int initiative=a.Flag("InitiativeLockedDuringRound")?a.Int("InitiativeLockedDuringRound",4):999;
             int secondary=999;
             object selection=player&&ClassName(cls)=="CCharacterClass"&&ClassName(unit)=="CPlayerActor"?
                 ReadSelection(unit,cls,art,ref initiative,out secondary):null;
             string portrait=art.Portrait(name,elite);
-            placed.Add(Q(a,924));
-            rows.Add(new {id=rows.Count,hidden=hiddenTiles.Contains(Q(a,924)),name,displayName=art.UnitTitle(name),portrait,x=I(a,924),y=I(a,928),player,
-                deckIndex=slot==176?1:slot==168?2:0,enemy=slot==152||slot==176,elite,boss,hp=I(a,940),max=I(a,944),
-                done=a[901]!=0,active=a[841]!=0,predicted,current,upcoming,reason,
+            placed.Add(a.Ref("m_ArrayIndex"));
+            rows.Add(new {id=rows.Count,hidden=hiddenTiles.Contains(a.Ref("m_ArrayIndex")),name,displayName=art.UnitTitle(name),portrait,x=a.Int("m_ArrayIndex"),y=a.Int("m_ArrayIndex",4),player,
+                deckIndex=slot==4?1:slot==3?2:0,enemy=slot==1||slot==4,elite,boss,hp=a.Int("m_Health"),max=a.Int("m_MaxHealth"),
+                done=a.Flag("m_PlayedThisRound"),active=a.Flag("TurnStarted"),predicted,current,upcoming,reason,
                 initiative,secondary,selection,conditions,positive,advantage,defensive,immune,innatePierce,standee,targetedAdv,targetedDis,
-                shield=a[889]!=0?0:Math.Max(baseShield,I(a,884)),healBlocked=a[890]!=0,ally=slot==168,
+                shield=a.Flag("CachedShieldNeutralized")?0:Math.Max(baseShield,a.Int("CachedShieldValue")),healBlocked=a.Flag("CachedHealingBlocked"),ally=slot==3,
                 invisible,flying=flying&&(conditions&256)==0});
         }
         // Unrevealed rooms may only have scenario records until the door opens.
-        if(hiddenTiles.Count>0)for(int slot=152;slot<=176;slot+=8){
-            foreach(long record in Items(Ptr(state+slot))){
+        var reserves=new[]{"Monsters","AllyMonsters","Enemy2Monsters","NeutralMonsters"};
+        if(hiddenTiles.Count>0)for(int slot=0;slot<reserves.Length;slot++){
+            foreach(long record in Items(live.Ref(reserves[slot]))){
                 var info=Bytes(record,156);
                 long location=Q(info,32);
                 if(location==0||I(info,144)<=0)continue;
@@ -438,11 +488,11 @@ sealed class FrostBattle : IDisposable {
                 string name=Text(Q(info,16));
                 bool elite=name.EndsWith("EliteID");
                 rows.Add(new {id=rows.Count,hidden=true,reserve=true,name,displayName=art.UnitTitle(name),portrait=art.Portrait(name,elite),
-                    x=I(point,0),y=I(point,4),player=false,enemy=slot==152||slot==168,
-                    elite,deckIndex=slot==168?1:0,hp=I(info,144),max=I(info,152),reason="门后预置单位，开门后确认"});
+                    x=I(point,0),y=I(point,4),player=false,enemy=slot==0||slot==2,
+                    elite,deckIndex=slot==2?1:0,hp=I(info,144),max=I(info,152),reason="门后预置单位，开门后确认"});
             }
         }
-        if(cells.Count==0||Ptr(root+80)!=game||Ptr(root+72)!=tiles||Ptr(root+32)!=state||I(Bytes(state+508,4),0)!=round)return null;
-        return new {scenario=Text(Ptr(state+16)),round,cells,rows,players,partySize,loot,enemies=new[]{EnemyDraws(managerState,16),EnemyDraws(managerState,32),EnemyDraws(managerState,24)},images=art.common,scene,hazardDamage};
+        if(cells.Count==0||Ptr(root+80)!=game||Ptr(root+72)!=tiles||Ptr(root+32)!=state||ReadFields(state).Int("RoundNumber")!=round)return null;
+        return new {scenario=Text(live.Ref("Name")),round,cells,rows,players,partySize,loot,enemies=new[]{EnemyDraws(managerState,16),EnemyDraws(managerState,32),EnemyDraws(managerState,24)},images=art.common,scene,hazardDamage};
     }
 }

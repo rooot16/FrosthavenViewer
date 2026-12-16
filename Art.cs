@@ -1,42 +1,212 @@
 ﻿using System;
 using System.IO;
+using System.Net;
+using System.Text;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
-// Index entries describe this build's texture streams, never contain game pixels.
 sealed class Art {
     readonly string data,dir;
-    readonly Dictionary<string,string[]> index=new Dictionary<string,string[]>();
+    readonly Dictionary<string,string> keys=new Dictionary<string,string>();
+    readonly Dictionary<string,Texture> index=new Dictionary<string,Texture>();
     readonly Dictionary<string,string> saved=new Dictionary<string,string>();
     public readonly List<string> common=new List<string>();
     public Art(string game,string target){
         data=Path.Combine(game,"Frosthaven_Data");dir=target;
-        try{LoadTitles();}catch(IOException){Console.WriteLine("本地译名暂不可用。");}
         using(var reader=new StreamReader(typeof(Art).Assembly.GetManifestResourceStream("art.idx"))){
             string line;
             while((line=reader.ReadLine())!=null){
-                string[] v=line.Split(' ');
-                index.Add(v[0],v);
-                if(v[0].StartsWith("hint")||v[0].StartsWith("prop")||v[1]=="tex"||v[3]=="132"||v[3]=="128"||v[0]=="face"||v[0]=="title"||v[0]=="init"||v[0]=="border"||v[0]=="gold")
-                    if(Load(v[0])!=null)common.Add(v[0]);
+                int split=line.IndexOf(' ');
+                keys[line.Substring(split+1)]=line.Substring(0,split);
             }
+        }
+        foreach(string name in new[]{"resources.assets","misc_characterportraits","misc_gui","misc_globalsettings","misc_shareddependencies"}){
+            try{
+                bool plain=name=="resources.assets";
+                string file=plain?Path.Combine(data,name):Path.Combine(data,@"StreamingAssets\AssetBundles\Base",name);
+                using(var source=new Assets(file,plain))IndexTextures(source);
+            }catch(Exception e){Console.WriteLine("跳过无法读取的素材包 "+name+" "+e.Message);}
+        }
+        foreach(var entry in index){
+            string key=entry.Key;
+            int width=entry.Value.width;
+            if(key.StartsWith("hint")||key.StartsWith("prop")||key.StartsWith("tile")||key.StartsWith("ground")||
+               width==132||width==128||key=="face"||key=="title"||key=="init"||key=="border"||key=="gold")
+                if(Load(key)!=null)common.Add(key);
+        }
+        try{LoadTitles();}catch(IOException){Console.WriteLine("本地译名暂不可用。");}
+        catch(UnauthorizedAccessException){Console.WriteLine("无法访问本地译名。");}
+    }
+    sealed class Texture {
+        public Assets source;
+        public long start;
+        public int width,height,format;
+    }
+    // UnityFS reports uncompressed object addresses. Keep its block directory for lazy portrait reads.
+    sealed class Assets:IDisposable {
+        public readonly string file;
+        public readonly bool plain;
+        public long streamStart;
+        BinaryReader reader;
+        long[] starts,positions;
+        int[] sizes;
+        int cached=-1;
+        byte[] block;
+        static int Big(byte[] b,int i){return IPAddress.NetworkToHostOrder(BitConverter.ToInt32(b,i));}
+        static long Long(byte[] b,int i){return IPAddress.NetworkToHostOrder(BitConverter.ToInt64(b,i));}
+        static BinaryReader Open(string path){
+            return new BinaryReader(new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite));
+        }
+        public Assets(string path,bool raw){
+            plain=raw;file=path;
+            if(!raw)using(var f=Open(file)){
+                byte[] header=f.ReadBytes(64);
+                if(Encoding.ASCII.GetString(header,0,7)!="UnityFS")throw new InvalidDataException();
+                int p=12;
+                for(int i=0;i<2;i++)p=Array.IndexOf(header,(byte)0,p)+1;
+                int packed=Big(header,p+8),length=Big(header,p+12),flags=Big(header,p+16);
+                if(packed<1||packed>16777216||length<20||length>16777216)throw new InvalidDataException();
+                f.BaseStream.Position=(p+35)&~15;
+                byte[] table=f.ReadBytes(packed);
+                if((flags&63)!=0)table=Unpack(table,length);
+                int count=Big(table,16);
+                if(count<1||count>(table.Length-20)/10)throw new InvalidDataException();
+                starts=new long[count];positions=new long[count];sizes=new int[count];
+                long address=0,disk=f.BaseStream.Position;
+                if((flags&512)!=0)disk=(disk+15)&~15L;
+                for(int i=0;i<count;i++){
+                    int at=20+i*10;
+                    int size=Big(table,at),compressed=Big(table,at+4);
+                    if(size<=0||size>131072||compressed<=0||compressed>262144)throw new InvalidDataException();
+                    starts[i]=address;positions[i]=disk;
+                    sizes[i]=(table[at+9]&63)==0?-compressed:compressed;
+                    address+=size;disk+=compressed;
+                }
+                p=20+count*10;
+                int nodes=Big(table,p);p+=4;
+                for(int i=0;i<nodes;i++){
+                    int end=Array.IndexOf(table,(byte)0,p+20);
+                    if(Encoding.ASCII.GetString(table,p+20,end-p-20).EndsWith(".resS"))streamStart=Long(table,p);
+                    p=end+1;
+                }
+            }
+            reader=Open(file);
+        }
+        public void Dispose(){reader.Dispose();reader=null;block=null;cached=-1;}
+        public byte[] Pixels(long start,int length){
+            using(var f=Open(plain?file+".resS":file))return Read(f,start,length);
+        }
+        public byte[] Read(long pos,int length){return Read(reader,pos,length);}
+        byte[] Read(BinaryReader f,long pos,int length){
+            if(plain){
+                f.BaseStream.Position=pos;
+                var bytes=f.ReadBytes(length);
+                if(bytes.Length!=length)throw new EndOfStreamException();
+                return bytes;
+            }
+            var output=new byte[length];
+            int i=Array.BinarySearch(starts,pos);
+            if(i<0)i=~i-1;
+            for(int written=0;written<length;i++){
+                if(i<0||i>=starts.Length)throw new InvalidDataException();
+                if(cached!=i){
+                    f.BaseStream.Position=positions[i];
+                    byte[] raw=f.ReadBytes(Math.Abs(sizes[i]));
+                    block=sizes[i]>0?Unpack(raw,131072):raw;cached=i;
+                }
+                int skip=checked((int)(pos-starts[i]));
+                int take=Math.Min(length-written,block.Length-skip);
+                if(take<=0)throw new InvalidDataException();
+                Buffer.BlockCopy(block,skip,output,written,take);
+                pos+=take;written+=take;
+            }
+            return output;
+        }
+    }
+    void IndexTextures(Assets source){
+        long offset=IPAddress.NetworkToHostOrder(BitConverter.ToInt64(source.Read(0,48),32));
+        if(offset<64||offset>67108864)throw new InvalidDataException();
+        byte[] meta=source.Read(0,(int)offset);
+        int p=Array.IndexOf(meta,(byte)0,48)+5;
+        bool tree=meta[p++]!=0;
+        int count=BitConverter.ToInt32(meta,p);p+=4;
+        if(count<1||count>meta.Length/23)throw new InvalidDataException();
+        int[] types=new int[count];
+        for(int i=0;i<count;i++){
+            int type=types[i]=BitConverter.ToInt32(meta,p);
+            p+=23+(type==114?16:0);
+            if(tree){
+                p+=8+32*BitConverter.ToInt32(meta,p)+BitConverter.ToInt32(meta,p+4);
+                p+=4+4*BitConverter.ToInt32(meta,p);
+            }
+        }
+        int objects=BitConverter.ToInt32(meta,p);p=(p+7)&~3;
+        for(int j=0;j<objects;j++,p+=24){
+            if(types[BitConverter.ToInt32(meta,p+20)]!=28)continue;
+            long address=offset+BitConverter.ToInt64(meta,p+8);
+            byte[] b=source.Read(address,Math.Min(384,BitConverter.ToInt32(meta,p+16)));
+            int n=BitConverter.ToInt32(b,0),at=(n+7)&~3;
+            string key;
+            if(n<=0||n>256||at+108>b.Length||!keys.TryGetValue(Encoding.UTF8.GetString(b,4,n),out key)||index.ContainsKey(key))continue;
+            int w=BitConverter.ToInt32(b,at+8),h=BitConverter.ToInt32(b,at+12),fmt=BitConverter.ToInt32(b,at+24);
+            if(w<=0||h<=0||w>8192||h>8192||(fmt!=10&&fmt!=12))continue;
+            int inline=BitConverter.ToInt32(b,at+92);
+            long start=inline>0?address+at+96:source.streamStart+BitConverter.ToInt64(b,at+96);
+            int size=inline>0?inline:BitConverter.ToInt32(b,at+104);
+            if(start<0||size<w*h/(fmt==10?2:1))continue;
+            if(source.plain){
+                if(inline!=0||at+133>b.Length||Encoding.ASCII.GetString(b,at+112,21)!="resources.assets.resS")continue;
+                while(w>=512&&h>=512&&size>=w*h/(fmt==10?2:1)*5/4){
+                    int level=w*h/(fmt==10?2:1);
+                    start+=level;size-=level;w/=2;h/=2;
+                }
+            }
+            index[key]=new Texture{source=source,start=start,width=w,height=h,format=fmt};
         }
     }
     readonly Dictionary<string,string> titles=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+    // Localisation entries contain a key, two metadata strings and a language list.
+    // Search aligned keys in overlapping blocks so asset reordering needs no new index.
+    static readonly Regex titleKey=new Regex(@"^(?:(Monsters Ability Cards/Monster_Ability_|Heroes Ability Cards/)|Default GH Legacy/|NPCs/|Heroes/|Summons/)[a-zA-Z0-9_ -]+$");
     void LoadTitles(){
-        string file=Path.Combine(data,"resources.assets");
-        if(!File.Exists(file)||new FileInfo(file).Length!=597951524)return;
-        using(var indexReader=new StreamReader(typeof(Art).Assembly.GetManifestResourceStream("names.idx")))
-        using(var reader=new BinaryReader(new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))){
-            string line;
-            while((line=indexReader.ReadLine())!=null){
-                int split=line.IndexOf(' ');
-                reader.BaseStream.Position=int.Parse(line.Substring(0,split));
-                int length=reader.ReadInt32();
-                if(length>0&&length<=1024)titles[line.Substring(split+1)]=System.Text.Encoding.UTF8.GetString(reader.ReadBytes(length));
+        const int block=4*1024*1024,overlap=16384;
+        byte[] bytes=new byte[block+overlap];
+        using(var stream=new FileStream(Path.Combine(data,"resources.assets"),FileMode.Open,FileAccess.Read,FileShare.ReadWrite)){
+            int keep=0;
+            while(true){
+                int count=keep+stream.Read(bytes,keep,bytes.Length-keep);
+                for(int i=0;i<block&&i+8<=count;i+=4){
+                    byte c=bytes[i+4];
+                    if(c!='M'&&c!='H'&&c!='D'&&c!='N'&&c!='S')continue;
+                    int n=BitConverter.ToInt32(bytes,i);
+                    if(n<7||n>260||i+4+n>count)continue;
+                    string key=System.Text.Encoding.ASCII.GetString(bytes,i+4,n);
+                    if(!titleKey.IsMatch(key))continue;
+                    int pos=((i+4+n+3)&~3)+12;
+                    for(int field=0;field<=10&&pos+4<=count;field++){
+                        int len=BitConverter.ToInt32(bytes,pos);
+                        if(len<0||len>1024||pos+4+len>count)break;
+                        if(field==10){
+                            string text=System.Text.Encoding.UTF8.GetString(bytes,pos+4,len);
+                            if(!Regex.IsMatch(text,"[一-鿿]"))break;
+                            string id=key.Substring(key.LastIndexOf('/')+1);
+                            if(key.StartsWith("Monsters Ability Cards/")||key.StartsWith("Heroes Ability Cards/")){
+                                if(key.StartsWith("Monsters")||id.EndsWith("_1"))titles[id]=text;
+                            }else{
+                                id=Regex.Replace(id,"^FS_Character_","");
+                                if(Regex.IsMatch(id,"^[a-zA-Z0-9]{2,60}$")&&text.Length<=24&&!text.Contains("{"))
+                                    titles["unit/"+id]=text;
+                            }
+                        }
+                        pos=(pos+len+7)&~3;
+                    }
+                }
+                if(count<=block)break;
+                keep=count-block;
+                Buffer.BlockCopy(bytes,block,bytes,0,keep);
             }
         }
     }
@@ -76,34 +246,14 @@ sealed class Art {
         return match==null?null:Load(match);
     }
     string Load(string key){
-        string[] v;
+        Texture texture;
         string found;
         if(saved.TryGetValue(key,out found))return found;
-        if(!index.TryGetValue(key,out v))return null;
+        if(!index.TryGetValue(key,out texture))return null;
         try{
-            int w=int.Parse(v[3]),h=int.Parse(v[4]),fmt=int.Parse(v[5]);
-            string file=v[1]=="tex"?Path.Combine(data,"resources.assets.resS"):
-                Path.Combine(data,@"StreamingAssets\AssetBundles\Base",v[1]);
-            using(var f=new BinaryReader(new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite))){
-                if(f.BaseStream.Length!=long.Parse(v[2]))return saved[key]=null;
-                f.BaseStream.Position=long.Parse(v[6]);
-                int size=w*h/(fmt==10?2:1);
-                byte[] pixels=new byte[size];
-                if(v.Length==7)pixels=f.ReadBytes(size);
-                else{
-                    int skip=int.Parse(v[7]),pos=0;
-                    for(int i=8;i<v.Length;i++){
-                        int len=int.Parse(v[i]);
-                        byte[] block=f.ReadBytes(Math.Abs(len));
-                        if(len>0)block=Unpack(block);
-                        int take=Math.Min(size-pos,block.Length-skip);
-                        Buffer.BlockCopy(block,skip,pixels,pos,take);
-                        pos+=take;skip=0;
-                    }
-                    if(pos!=size)throw new InvalidDataException();
-                }
-                Decode(pixels,w,h,fmt,Path.Combine(dir,key+".png"));
-            }
+            int w=texture.width,h=texture.height,fmt=texture.format;
+            byte[] pixels=texture.source.Pixels(texture.start,w*h/(fmt==10?2:1));
+            Decode(pixels,w,h,fmt,Path.Combine(dir,key+".png"));
             return saved[key]=key;
         }catch(Exception e){
             Console.WriteLine("素材不可用 "+key+" "+e.Message);
@@ -114,9 +264,9 @@ sealed class Art {
         if(count==15){int b;do{b=input[i++];count+=b;}while(b==255);}
         return count;
     }
-    static byte[] Unpack(byte[] input){
+    static byte[] Unpack(byte[] input,int capacity){
         // UnityFS LZ4 blocks. Matches can overlap their own output.
-        byte[] dest=new byte[131072];
+        byte[] dest=new byte[capacity];
         int i=0,n=0;
         while(i<input.Length){
             int token=input[i++];

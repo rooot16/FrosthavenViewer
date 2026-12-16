@@ -34,32 +34,42 @@ class Viewer {
         while(true){
             using(var game=Select()){
                 if(game==null){Report("等待本机启动 Frosthaven…");Thread.Sleep(3000);continue;}
-                Console.WriteLine("游戏进程 {0} · {1}",game.Id,game.MainModule.FileName);
-                using(var battle=new FrostBattle(game)){
-                    var art=new Art(Path.GetDirectoryName(game.MainModule.FileName),dir);
-                    string previous=null;
-                    DateTime pulse=DateTime.MinValue;
-                    while(!game.HasExited){
-                        object snapshot=null;
-                        try{snapshot=battle.Sample(art);}
-                        catch(InvalidDataException){Report("读取时战局有变化，正在重试。");Thread.Sleep(2000);continue;}
-                        if(snapshot==null){
-                            Report("等待进入已揭示的战斗地图…");
-                            Thread.Sleep(8000);continue;
+                try{
+                    Console.WriteLine("游戏进程 {0} · {1}",game.Id,game.MainModule.FileName);
+                    using(var battle=new FrostBattle(game)){
+                        var art=new Art(Path.GetDirectoryName(game.MainModule.FileName),dir);
+                        string previous=null;
+                        DateTime pulse=DateTime.MinValue;
+                        while(!game.HasExited){
+                            object snapshot=null;
+                            try{snapshot=battle.Sample(art);}
+                            catch(InvalidDataException e){
+                                Report("战局读取失败，正在重试。"+e.Message);
+                                Thread.Sleep(2000);continue;
+                            }
+                            if(snapshot==null){
+                                Report("未找到有效战局，正在重试。请进入战斗，若持续等待，可能是数据结构已变化。");
+                                Thread.Sleep(8000);continue;
+                            }
+                            string json=serializer.Serialize(snapshot);
+                            var now=DateTime.UtcNow;
+                            if(previous!=json||now>=pulse){
+                                long ms=(now.Ticks-621355968000000000L)/10000;
+                                try{
+                                    File.WriteAllText(state+".tmp","window.receive("+ms+","+json+");");
+                                    File.Replace(state+".tmp",state,null);
+                                    previous=json;pulse=now.AddSeconds(5);
+                                    Report("正在显示本机战局。关闭此窗口可停止读取。");
+                                }catch(IOException){Report("浏览器正在读取快照，稍后重试。");}
+                            }
+                            Thread.Sleep(1200);
                         }
-                        string json=serializer.Serialize(snapshot);
-                        var now=DateTime.UtcNow;
-                        if(previous!=json||now>=pulse){
-                            long ms=(now.Ticks-621355968000000000L)/10000;
-                            try{
-                                File.WriteAllText(state+".tmp","window.receive("+ms+","+json+");");
-                                File.Replace(state+".tmp",state,null);
-                                previous=json;pulse=now.AddSeconds(5);
-                                Report("正在显示本机战局。关闭此窗口可停止读取。");
-                            }catch(IOException){Report("浏览器正在读取快照，稍后重试。");}
-                        }
-                        Thread.Sleep(1200);
                     }
+                }catch(Exception e){
+                    if(!(e is IOException||e is System.ComponentModel.Win32Exception||e is InvalidOperationException||
+                         e is ArgumentException||e is IndexOutOfRangeException||e is OverflowException))throw;
+                    Report("暂时无法读取战局，3 秒后重新连接。"+e.Message);
+                    Thread.Sleep(3000);
                 }
             }
         }
