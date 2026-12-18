@@ -170,7 +170,22 @@ sealed class Art {
     readonly Dictionary<string,string> titles=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
     // Localisation entries contain a key, two metadata strings and a language list.
     // Search aligned keys in overlapping blocks so asset reordering needs no new index.
-    static readonly Regex titleKey=new Regex(@"^(?:(Monsters Ability Cards/Monster_Ability_|Heroes Ability Cards/)|Default GH Legacy/|NPCs/|Heroes/|Summons/)[a-zA-Z0-9_ -]+$");
+    static readonly Regex titleKey=new Regex(@"^(?:(Monsters Ability Cards/Monster_Ability_|Heroes Ability Cards/)|ENV/|ScenarioGuide/|Scenarios/|Default GH Legacy/|NPCs/|Heroes/|Summons/)[a-zA-Z0-9_ -]+$");
+    static readonly Dictionary<string,string> ruleSymbols=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){
+        {"Attack","攻击"},{"Damage","伤害"},{"Move","移动"},{"Range","射程"},{"Heal","治疗"},{"Wound","流血"},
+        {"Stun","眩晕"},{"Flying","飞行"},{"Shield","护盾"},{"Target","目标"},{"Push","推"},{"Pull","拉"},
+        {"Muddle","混乱"},{"Curse","诅咒"},{"Retaliate","反击"},{"Disarm","缴械"},{"Poison","中毒"},
+        {"Disadvantage","劣势"},{"Advantage","优势"},{"Brittle","脆弱"},{"Pierce","穿透"},{"Gold","金币"},
+        {"LostIcon","烧牌"},{"Immobilize","定身"},{"Jump","跳跃"},{"Regenerate","再生"},{"Invisible","隐身"},
+        {"Bane","厄运"},{"Teleport","传送"},{"Allies","盟友"},{"Enemy","敌人"},{"IceHex","冰面"},
+        {"Earth","土"},{"Air","风"},{"Fire","火"},{"Ice","冰"},{"Light","光"},{"Dark","暗"}
+    };
+    static string RuleSymbol(Match match){
+        string name=match.Groups[1].Value.Trim('"'),prefix="",label;
+        if(name.StartsWith("Create")){prefix="灌注";name=name.Substring(6);}
+        else if(name.StartsWith("Consume")){prefix="消耗";name=name.Substring(7);}
+        return prefix+(ruleSymbols.TryGetValue(name,out label)?label:name);
+    }
     void LoadTitles(){
         const int block=4*1024*1024,overlap=16384;
         byte[] bytes=new byte[block+overlap];
@@ -180,21 +195,40 @@ sealed class Art {
                 int count=keep+stream.Read(bytes,keep,bytes.Length-keep);
                 for(int i=0;i<block&&i+8<=count;i+=4){
                     byte c=bytes[i+4];
-                    if(c!='M'&&c!='H'&&c!='D'&&c!='N'&&c!='S')continue;
+                    if(c!='E'&&c!='M'&&c!='H'&&c!='D'&&c!='N'&&c!='S')continue;
                     int n=BitConverter.ToInt32(bytes,i);
                     if(n<7||n>260||i+4+n>count)continue;
                     string key=System.Text.Encoding.ASCII.GetString(bytes,i+4,n);
                     if(!titleKey.IsMatch(key))continue;
-                    int pos=((i+4+n+3)&~3)+12;
-                    for(int field=0;field<=10&&pos+4<=count;field++){
+                    bool env=key.StartsWith("ENV/");
+                    int pos=((i+4+n+3)&~3)+(env?8:12);
+                    for(int field=env?-1:0;field<=10&&pos+4<=count;field++){
                         int len=BitConverter.ToInt32(bytes,pos);
                         if(len<0||len>1024||pos+4+len>count)break;
                         if(field==10){
                             string text=System.Text.Encoding.UTF8.GetString(bytes,pos+4,len);
                             if(!Regex.IsMatch(text,"[一-鿿]"))break;
                             string id=key.Substring(key.LastIndexOf('/')+1);
-                            if(key.StartsWith("Monsters Ability Cards/")||key.StartsWith("Heroes Ability Cards/")){
-                                if(key.StartsWith("Monsters")||id.EndsWith("_1"))titles[id]=text;
+                            if(env)titles[id]=text;
+                            else if(key.StartsWith("Scenarios/")||key.StartsWith("ScenarioGuide/")){
+                                var match=Regex.Match(id,@"^FH_(?:Scenario_Campaign_|SG_)?0*([1-9][0-9]*)_(?:SCENARIO_(?:OBJECTIVE|MODIFIER)_\d+|.+_D)$",RegexOptions.IgnoreCase);
+                                if(match.Success){
+                                    int number=int.Parse(match.Groups[1].Value);
+                                    List<string> rules;
+                                    if(!scenarioRules.TryGetValue(number,out rules))scenarioRules[number]=rules=new List<string>();
+                                    text=Regex.Replace(text,@"<sprite name=([^>]+)>",RuleSymbol,RegexOptions.IgnoreCase);
+                                    text=Regex.Replace(text,@"<[^>]+>","");
+                                    text=Regex.Replace(text,@"\{[^}]+\}","（数值见游戏）");
+                                    if(!rules.Contains(text))rules.Add(text);
+                                }
+                            }else if(key.StartsWith("Monsters Ability Cards/")||key.StartsWith("Heroes Ability Cards/")){
+                                if(key.StartsWith("Monsters"))titles[id]=text;
+                                else if(id.EndsWith("_1")||(id.Contains("_character_ability_cards_")&&!Regex.IsMatch(id,@"_\d+[a-z]*$"))){
+                                    titles[id]=text;
+                                    int split=id.IndexOf('_'),number;
+                                    if(split>0&&int.TryParse(id.Substring(0,split),out number))
+                                        titles["heroCard/"+number]=text;
+                                }
                             }else{
                                 id=Regex.Replace(id,"^FS_Character_","");
                                 if(Regex.IsMatch(id,"^[a-zA-Z0-9]{2,60}$")&&text.Length<=24&&!text.Contains("{"))
@@ -209,6 +243,11 @@ sealed class Art {
                 Buffer.BlockCopy(bytes,block,bytes,0,keep);
             }
         }
+    }
+    public readonly Dictionary<int,List<string>> scenarioRules=new Dictionary<int,List<string>>();
+    public string HeroCardName(int id){
+        string name;
+        return titles.TryGetValue("heroCard/"+id,out name)?name:null;
     }
     public string Title(string raw){
         string id=raw.Substring(raw.LastIndexOf('/')+1),result;

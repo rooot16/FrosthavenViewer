@@ -52,6 +52,10 @@ article em{margin:0 0 4px 6px}.ability{display:flex;align-items:center;gap:6px;p
 .drawNote{margin:6px 0}
 .drawNote .chip{display:inline-block;padding:1px 5px;margin:3px 0;border-radius:4px}
 #map .order.selectedOrder{display:inline}
+#map .spent,#detail article.spent{filter:brightness(.56) saturate(.7)}
+#mission{padding:8px 12px;border:1px solid #375164;border-radius:6px;margin-bottom:12px;color:#f6d28d}#mission summary{cursor:pointer}#rules p{color:#d4e3ed;font-size:13px;margin:8px 0}
+button.chip[data-owner]{display:inline-block;width:auto;font:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+button.chip[data-owner]:hover,button.chip[data-owner]:focus-visible{outline:2px solid #80dcff;filter:brightness(1.25)}
 </style>
 <main><section><div id="field"><svg id="map" xmlns="http://www.w3.org/2000/svg"></svg><div id="empty"></div></div>
 <nav id="camera" aria-label="地图视角">
@@ -60,7 +64,7 @@ article em{margin:0 0 4px 6px}.ability{display:flex;align-items:center;gap:6px;p
 <button id="right" title="向右旋转 45°" aria-label="向右旋转"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-2 8m2-14v6h-6"/></svg></button>
 </nav>
 </section>
-<aside><div class="tabs"><button class="selected" id="goUnits">场上单位</button><button id="goDraws">抽牌预测</button></div><div id="draws" hidden></div><div id="units"><div class="row"><b>场上单位</b><i id="count">0</i><button id="behind" aria-pressed="false">门后预览 · 关</button></div><div id="list"></div><div id="detail"></div></div></aside></main><div id="tip" role="tooltip" hidden></div>
+<aside><div class="tabs"><button class="selected" id="goUnits">场上单位</button><button id="goDraws">抽牌预测</button></div><div id="draws" hidden></div><div id="units"><details id="mission" hidden><summary id="missionTitle"></summary><div id="rules"></div></details><div class="row"><b>场上单位</b><i id="count">0</i><button id="behind" aria-pressed="false">门后预览 · 关</button></div><div id="list"></div><div id="detail"></div></div></aside></main><div id="tip" role="tooltip" hidden></div>
 <script>
 const $=id=>document.getElementById(id),map=$('map'),escapeText=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const types={Move:'移动',Attack:'攻击',Heal:'治疗',Shield:'护盾',Retaliate:'反击',Loot:'拾取',Summon:'召唤',Push:'推',Pull:'拉',Stun:'眩晕',Disarm:'缴械',Immobilize:'定身',Damage:'伤害',Wound:'流血',Poison:'中毒',Invisible:'隐形',Curse:'诅咒',Infuse:'生成元素',Consume:'消耗元素'}
@@ -141,24 +145,78 @@ map.onpointerup=()=>{
  if(clear)deselect()
 }
 map.onlostpointercapture=()=>drag=null
+const panKeys=new Set()
+let panFrame=0,panTime=0
+function panCamera(now){
+ panFrame=0
+ if(!panKeys.size||!box)return
+ const dx=Number(panKeys.has('KeyD'))-Number(panKeys.has('KeyA'))
+ const dy=Number(panKeys.has('KeyS'))-Number(panKeys.has('KeyW'))
+ if((dx||dy)&&!drag&&!animation){
+  const [x,y,w,h]=box
+  const step=.55*Math.min(50,Math.max(0,now-panTime))/(map.getScreenCTM().a*Math.hypot(dx,dy))
+  setView([x+dx*step,y+dy*step,w,h])
+ }
+ panTime=now
+ panFrame=requestAnimationFrame(panCamera)
+}
+function stopPan(){
+ panKeys.clear()
+ if(panFrame)cancelAnimationFrame(panFrame)
+ panFrame=0
+}
 document.onkeydown=e=>{
+ if(box&&/^Key[WASD]$/.test(e.code)&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.target?.isContentEditable&&!/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)){
+  e.preventDefault()
+  panKeys.add(e.code)
+  if(!panFrame){hideTip();panTime=performance.now();panFrame=requestAnimationFrame(panCamera)}
+ }
  if(e.key==='Escape')deselect()
  if(e.key==='Tab'&&!e.ctrlKey&&!e.altKey){e.preventDefault();map.classList.add('orders')}
 }
-document.onkeyup=e=>{if(e.key==='Tab')map.classList.remove('orders')}
-window.onblur=()=>{map.classList.remove('orders');drag=null}
+document.onkeyup=e=>{
+ if(e.key==='Tab')map.classList.remove('orders')
+ if(panKeys.delete(e.code)&&!panKeys.size)stopPan()
+}
+window.onblur=()=>{stopPan();map.classList.remove('orders');drag=null}
+function prepareDualTurn(r,mission){
+ const d=r.dual
+ if(!d)return
+ if(d.unavailable){r.current=null;r.upcoming=null}
+ const boss={role:'boss',title:'头目',card:d.bossCard,predicted:d.bossPredicted}
+ const normal={role:'monster',title:mission===68?'混乱恶魔':'食人鱼豚',card:d.monsterCard,predicted:d.monsterPredicted}
+ const first=d.remaining?d.remaining==='monster':d.bossFirst||(!d.monsterFirst&&(boss.card?.initiative??999)<=(normal.card?.initiative??999))
+ r.turns=first?[boss,normal]:[normal,boss]
+ r.predicted=!!(d.bossPredicted||d.monsterPredicted)
+ if(r.predicted)r.active=false
+ for(const t of r.turns)t.done=finished(r)||!!d.remaining&&t.role!==d.remaining
+ const next=r.turns.find(t=>!t.done)
+ r.current=next?.card
+ r.initiative=next?.card?.initiative??999
+ r.upcoming=null
+}
+function dualPanel(r){
+ return r.turns.map(t=>card(t.title+' · '+(t.done?'已行动':t.predicted?'预计先攻':'本轮先攻'),t.card,'等待翻牌',true,t.done)).join('')+
+ '<small>两次行动分别按先攻结算。脚本触发的地形、召唤和额外伤害未计入。</small>'
+}
 function orderRanks(rows){
  const speed=r=>!r.predicted&&r.initiative!=null&&r.initiative<999?r.initiative:Number(r.current?.initiative)
- const sorted=rows.filter(r=>!r.hidden&&Number.isFinite(speed(r))).sort((a,b)=>speed(a)-speed(b)||Number(!!b.player)-Number(!!a.player)||(a.secondary??999)-(b.secondary??999)||Number(!!b.elite)-Number(!!a.elite)||(a.standee??999)-(b.standee??999)||a.id-b.id)
- return new Map(sorted.map((r,i)=>[r,i+1]))
+ const entries=rows.flatMap(r=>r.turns?r.turns.filter(t=>t.card).map(turn=>({...r,turn,current:turn.card,initiative:turn.card.initiative})):r)
+ const sorted=entries.filter(r=>!r.hidden&&!r.objective&&Number.isFinite(speed(r))).sort((a,b)=>speed(a)-speed(b)||Number(!!b.player)-Number(!!a.player)||(a.secondary??999)-(b.secondary??999)||Number(!!b.elite)-Number(!!a.elite)||(a.standee??999)-(b.standee??999)||a.id-b.id)
+ const ranks=new Map()
+ sorted.forEach((r,i)=>{if(r.turn)r.turn.order=i+1;else ranks.set(r,i+1)})
+ for(const r of rows)if(r.turns)ranks.set(r,(r.turns.find(t=>!t.done)||r.turns[0]).order)
+ return ranks
 }
 function orderBadge(r){
- if(r.hidden)return ''
+ if(r.hidden||r.objective)return ''
+ if(r.turns)return '<g class="order'+(selected===key(r)?' selectedOrder':'')+'">'+r.turns.map((t,i)=>'<circle cx="'+(i?16:-16)+'" cy="-16" r="9" fill="#122333" stroke="'+color(r)+'"/><text x="'+(i?16:-16)+'" y="-12" text-anchor="middle" font-size="11" fill="'+(t.done?'#84929a':'white')+'">'+(t.order??'?')+'</text>').join('')+'</g>'
  return '<g class="order'+(selected===key(r)?' selectedOrder':'')+'"><circle cx="15" cy="-16" r="9" fill="#122333" stroke="'+color(r)+'"/><text x="15" y="-12" font-size="11" font-weight="bold" fill="white" text-anchor="middle">'+(r.order??'?')+'</text></g>'
 }
 
 const statusKinds=new Set(['Poison','Wound','Stun','Immobilize','Disarm','Curse','Muddle','Brittle','Bane','Impair','Shield','Ward','Invisible','Strengthen','Regenerate','Bless','Retaliate','RemoveConditions','Advantage','AttackersGainDisadvantage','AddActiveBonus'])
 let used=new Set(),passed=new Set()
+const modifierOwners=new Map()
 function modified(base,cards){
  let plus=0,multiplier=1
  for(const c of cards){
@@ -169,6 +227,7 @@ function modified(base,cards){
 }
 // A comparison consumes just one extra card, even if it has a rolling icon.
 function drawAttack(deck,mode,base){
+ if(deck.uncertain)return {drawn:[],applied:[],unknown:true,start:deck.offset}
  const start=deck.offset,rolling=[]
  while(deck.cards[deck.offset]?.rolling)rolling.push(deck.cards[deck.offset++])
  const first=deck.cards[deck.offset++],second=mode?deck.cards[deck.offset++]:null
@@ -186,6 +245,7 @@ function drawAttack(deck,mode,base){
 const debuffs={Poison:1,Wound:2,Immobilize:4,Disarm:8,Stun:16,Muddle:32,Disadvantage:128,Brittle:2048}
 const buffs={Invisible:1,Strengthen:2,Advantage:8,Ward:64}
 function status(u,e,kind,text){
+ if(u.dual&&data.mission===68&&(kind==='Wound'||kind==='Stun'))return
  if(debuffs[kind])u.conditions|=debuffs[kind]
  if(buffs[kind])u.positive|=buffs[kind]
  if(kind==='Invisible')u.invisible=true
@@ -234,41 +294,75 @@ function applyAction(changes,u,a,actor,deck,adjacent,logs){
  e.hp=u.hp
  changes.set(u,e)
 }
+function modifierChip(c,text,extra=''){
+ const owner=modifierOwners.get(c)
+ const classes='chip '+cardMark(c)+extra
+ if(!owner)return '<span class="'+classes+'" title="'+escapeText(c.id)+'">'+text+'</span>'
+ const name=owner.displayName||owner.name
+ const hint='定位 '+name+' ('+owner.x+', '+owner.y+')'
+ return '<button type="button" class="'+classes+'" data-owner="'+data.rows.indexOf(owner)+'" title="'+escapeText(hint)+'">'+text+'</button>'
+}
 function drawNote(log){
  const mode=log.mode>0?'优势':log.mode<0?'劣势':log.advantage?'优劣抵消':'普通'
- const cards=log.drawn.map((c,i)=>'<span class="chip '+cardMark(c)+'">'+(log.start+i+1)+' · '+escapeText(c.text||c.math)+'</span>').join(' ')
+ const cards=log.drawn.map((c,i)=>modifierChip(c,(log.start+i+1)+' · '+escapeText(c.text||c.math))).join(' ')
  return '<div class="drawNote">'+log.target+' · '+mode+(log.shield?' · 有效护盾 '+log.shield:'')+'<br>'+cards+(log.unknown?' 牌序未定，按基础值估算':'')+'</div>'
 }
 function cardMark(c){return used.has(c)?'applied':passed.has(c)?'compared':''}
 const finished=r=>r.done&&!r.active&&!r.predicted
+const spentNPC=r=>r&&!r.player&&finished(r)
 function forecastTurn(selected){
  used=new Set();passed=new Set()
  const blank={under:'',over:'',panel:''}
- if(!selected||(!selected.enemy&&!selected.ally))return blank
- if(selected.hidden)return {...blank,panel:'门后单位 · 开门后再计算行动'}
- if(finished(selected))return {...blank,panel:'本轮已行动'}
+ modifierOwners.clear()
+ let preview=blank
+ if(selected?.hidden)preview={...blank,panel:'门后单位 · 开门后再计算行动'}
+ else if(selected&&finished(selected))preview={...blank,panel:'本轮已行动'}
  const rows=data.rows.filter(u=>!u.hidden).map(r=>({...r,original:r}))
  const decks=data.enemies.map(groups=>({cards:groups.flat(),offset:0}))
- const queue=rows.filter(u=>(u.enemy||u.ally)&&!finished(u)).sort((a,b)=>Number(!!b.active)-Number(!!a.active)||(a.order??999)-(b.order??999)||a.id-b.id)
- for(const actor of queue){
+ const queue=[]
+ for(const actor of rows){
+  if(actor.objective||(!actor.enemy&&!actor.ally)||finished(actor))continue
+  if(actor.turns?.some(t=>!t.card)&&decks[actor.deckIndex])decks[actor.deckIndex].uncertain=true
+  if(!actor.turns)queue.push({actor,order:actor.order,active:actor.active})
+  else for(const turn of actor.turns){
+   if(!turn.done&&turn.card)queue.push({actor,turn,order:turn.order,active:actor.active&&actor.current===turn.card})
+  }
+ }
+ queue.sort((a,b)=>Number(!!b.active)-Number(!!a.active)||(a.order??999)-(b.order??999)||a.actor.id-b.actor.id)
+ for(const {actor,turn} of queue){
+  if(turn)actor.current=turn.card
   const focus=actor.original===selected
   if(actor.hp<=0){
-   if(focus)return {...blank,panel:'预计行动前已退场'}
+   if(focus)preview={...preview,panel:preview.panel+'预计行动前已退场'}
    continue
   }
   const deck=decks[actor.deckIndex]??{cards:[],offset:0}
   const outcome=predict(actor,rows.filter(r=>r.hp>0),deck)
-  if(!focus)continue
   const logs=outcome.logs||[]
+  // Card objects distinguish identical values and repeated IDs in each faction deck.
+  if(!actor.current)deck.uncertain=true
+  for(const log of logs){
+   if(log.unknown)deck.uncertain=true
+   if(actor.enemy&&!deck.uncertain)for(const card of log.drawn)modifierOwners.set(card,actor.original)
+  }
+  if(!focus)continue
   for(const log of logs){
    for(const c of log.drawn)passed.add(c)
    for(const c of log.applied)used.add(c)
   }
   if(logs.length)outcome.panel+=logs.map(drawNote).join('')+'<small>金色为采用牌，蓝色为已抽未采用牌。数字为当前牌库位置。</small>'
   if(outcome.changes)outcome.changes=new Map([...outcome.changes].map(([u,e])=>[u.original,e]))
-  return outcome
+  if(turn){
+   const changes=preview.changes||new Map()
+   for(const [u,e] of outcome.changes||[]){
+    const prev=changes.get(u)
+    changes.set(u,prev?{...e,before:prev.before,effects:new Map([...prev.effects,...e.effects])}:e)
+   }
+   preview={changes,under:preview.under+outcome.under,over:preview.over+outcome.over,
+    panel:preview.panel+'<strong>'+turn.title+' · 先攻 '+escapeText(turn.card.initiative)+'</strong>'+outcome.panel}
+  }else preview=outcome
  }
- return blank
+ return preview
 }
 
 function healthBar(u,e){
@@ -336,10 +430,12 @@ function predict(actor,rows,deck){
  if(!actor.current)return blank
  if(actor.conditions&528)return {...blank,panel:'眩晕或睡眠，预计跳过行动'}
  if(actor.hidden)return {...blank,panel:'门后单位 · 开门后再计算行动'}
+ const objectives=new Set(rows.filter(r=>r.objective).map(r=>hexKey(r.x,r.y)))
  const board=new Map()
  for(const [x,y,t,items,layersName,layers,hidden] of data.cells){
   if(hidden)continue
   const [q,r]=axial(x,y)
+  if(objectives.has(hexKey(x,y))){board.set(hexKey(q,r),{q,r,x,y,t:1,opaque:false,difficult:false});continue}
   board.set(hexKey(q,r),{q,r,x,y,t,opaque:t===7||!!items?.some(o=>o.los),difficult:t===6||!!(layers&4)})
  }
  const at=(q,r)=>board.get(hexKey(q,r))
@@ -385,9 +481,11 @@ function predict(actor,rows,deck){
  if(!origin)return blank
  const occupied=new Map(rows.filter(u=>u!==actor).map(u=>[tile(u),u]))
  const hostileToActor=u=>!!u.enemy!==!!actor.enemy
- const foes=rows.filter(u=>hostileToActor(u)&&!u.invisible&&tile(u))
+ const foes=rows.filter(u=>hostileToActor(u)&&!u.ignoreFocus&&!u.invisible&&tile(u))
  const friends=rows.filter(u=>!hostileToActor(u)&&tile(u))
- const order=(a,b)=>(a.order??999)-(b.order??999)||a.id-b.id
+ const order=(a,b)=>a.objective||b.objective?
+  (a.predicted?a.current?.initiative:a.initiative??a.current?.initiative??999)-(b.predicted?b.current?.initiative:b.initiative??b.current?.initiative??999)||a.id-b.id:
+  (a.order??999)-(b.order??999)||a.id-b.id
  const who=u=>'<b style="color:'+color(u)+'"> '+label(u)+'</b>'
  let pos=origin,route=[origin],summary=[],under='',over='',linked=[],rangeMarks=new Map()
  const outline=(cell,color)=>'<circle class="targetPulse" cx="'+xy(cell.x,cell.y)[0]+'" cy="'+xy(cell.x,cell.y)[1]+'" r="28" stroke="'+color+'" stroke-width="3.3" fill="none"/>'
@@ -511,19 +609,19 @@ function predict(actor,rows,deck){
  return {changes,logs,under:'<g pointer-events="none">'+ranges+under+over+'</g>',over:'',panel:summary.map(x=>'<div>'+x+'</div>').join('')}
 }
 
-function card(title,c,reason,elite){
+function card(title,c,reason,elite,spent=false){
  let frame=layer(elite?'gold':'border')+','+layer('face')
  let content='<small>'+title+'</small>'
  if(c){
    content+='<em style="background-image:'+layer('init')+'">'+escapeText(c.initiative||'—')+'</em><h3>'+escapeText(c.name)+'</h3>'
    content+=c.actions.map(actionRow).join('')+(c.shuffle?'<small>↻ 回合末洗牌</small>':'')
  }else content+='<h3>'+escapeText(reason)+'</h3>'
- return '<article style="background-image:'+frame+'">'+content+'</article>'
+ return '<article'+(spent&&c?' class="spent"':'')+' style="background-image:'+frame+'">'+content+'</article>'
 }
 function token(r,i,c,d){
  let body=r.portrait?'<circle r="22" fill="#182430" stroke="'+c+'" stroke-width="3"/><image href="'+r.portrait+'.png" clip-path="url(#roundArt)" x="-21" y="-21" width="42" height="42" preserveAspectRatio="xMidYMid slice"/>':'<path d="'+d+'" fill="'+c+'" stroke="#0b1923" stroke-width="3"/>'
  if(r.elite||r.boss)body+='<circle r="24.5" stroke="#ffcd5e" fill="none" stroke-width="2"/>'
- return body+orderBadge(r)
+ return (spentNPC(r)?'<g class="spent">'+body+'</g>':body)+orderBadge(r)
 }
 function playerCards(r){
  const pick=r.selection
@@ -531,10 +629,13 @@ function playerCards(r){
  const phase=pick.locked?'已锁定':pick.confirmed?'已确认':pick.cards.length||pick.rest?'预选':'待选牌'
  const speed=r.initiative===999?'':(' · 先攻 '+r.initiative)
  const cards=pick.rest?'长休':pick.cards.map((c,i)=>(i?'':'◆ ')+escapeText(c.title)+' '+c.speed).join(' ／ ')
- return '<small class="intent">'+phase+speed+(pick.slow&&!pick.rest?' · 慢速':'')+(cards?'<br>'+cards:'')+'</small>'
+ const burn=pick.shortRest?'<br><span style="color:#ffac83" title="按当前弃牌和随机数预估首次抽取，其他随机事件可能改变结果">短休烧牌 · '+escapeText(pick.shortRest)+'</span>':''
+ return '<small class="intent">'+phase+speed+(pick.slow&&!pick.rest?' · 慢速':'')+(cards?'<br>'+cards:'')+burn+'</small>'
 }
 
 function currentLine(r){
+ if(r.objective)return '<small class="intent">'+(r.ignoreFocus?'不参与敌人焦点判定':'焦点先攻 '+String(r.initiative).padStart(2,'0'))+'</small>'
+ if(r.turns)return r.turns.map(t=>'<small class="intent">'+t.title+' · '+(t.done?'已行动':t.predicted?'预计':'已翻')+' '+escapeText(t.card?.initiative??'—')+' '+escapeText(t.card?.name||'等待翻牌')+'</small>').join('')
  if(r.player)return playerCards(r)
  if(!r.current)return ''
  const c=r.current
@@ -642,6 +743,10 @@ function refreshTip(){if(hover)showTip(document.elementFromPoint(hover.x,hover.y
 function render(){
  const {cells,rows}=data
  const active=rows.find(r=>selected===key(r))
+ $('mission').hidden=!data.rules?.length
+ $('missionTitle').textContent='场景规则 · '+data.mission+'　轮次 '+data.round
+ $('rules').innerHTML=(data.rules||[]).map(text=>'<p>'+escapeText(text)+'</p>').join('')
+ const objectiveCells=new Set(rows.filter(r=>r.objective).map(r=>hexKey(r.x,r.y)))
  const ranks=orderRanks(rows)
  for(const r of rows)r.order=ranks.get(r)
  $('count').textContent=rows.length
@@ -654,7 +759,7 @@ function render(){
   let [x,y]=cell,[a,b]=xy(x,y);const screen=rotatePoint(a,b,turns);xs.push(screen[0]);ys.push(screen[1])
   shadows+='<path d="'+hexPath+'" transform="translate('+a+' '+(b+3.2)+')" fill="#000" stroke="#000" stroke-width="3"/>'
   const busy=occupied.has(hexKey(x,y)),[floor,badge]=drawGround(cell,i,busy)
-  if(busy)unitBadges+=badge;else badges+=badge
+  if(objectiveCells.has(hexKey(x,y)))return floor;else if(busy)unitBadges+=badge;else badges+=badge
   if(cell[6])return '<g opacity=".63">'+floor+'<path pointer-events="none" transform="translate('+a+' '+b+')" d="'+hexPath+'" fill="#7451b6" fill-opacity=".27" stroke="#c7baff" stroke-dasharray="5 3"/></g>'
   return floor
  }).join('')
@@ -668,9 +773,32 @@ function render(){
  drawForecast()
  $('list').innerHTML=rows.map((r,i)=>'<button data-i="'+i+'" class="'+(r===active?'selected':'')+'"><strong style="color:'+color(r)+'">'+icon(r)+'</strong>'+(r.portrait?'<img alt="" src="'+r.portrait+'.png">':'')+'<span>'+label(r)+(r.boss?' · 首领':r.elite?' · 精英':'')+currentLine(r)+'</span>'+r.hp+'/'+r.max+'</button>').join('')
  const forecast=preview.panel?'<div class="preview"><strong>本轮行动预估</strong>'+preview.panel+'<small>按未行动单位顺序估算。红段扣血，黄段回血。玩家后续操作、同速顺序、特殊触发和洗牌可能改变结果。</small></div>':''
- $('detail').innerHTML=active?(active.portrait?'<img class="portrait" alt="" src="'+active.portrait+'.png">':'')+'<h3>'+label(active)+' <small>'+(active.hidden?'门后预览':finished(active)?'已行动':active.active?'行动中':'待行动')+'</small></h3>'+forecast+(active.player?playerCards(active)+'<small>普通攻击 · 修正牌顺序</small>'+pileHtml(data.players.find(p=>p.name===active.name)?.groups||[]):card(active.predicted?'本轮预计 · 先攻':'本轮行动 · 先攻',active.current,active.reason,active.elite)+card('下轮预计 · 先攻',active.upcoming,active.reason,active.elite)+'<small>按当前牌库顺序显示。未知的洗牌结果不作预测。</small>'+((active.enemy||active.ally)?enemyHtml(active.deckIndex):'')):''
+ if(active?.objective){
+  $('detail').innerHTML='<h3>'+label(active)+' · '+active.hp+'/'+active.max+'</h3>'+currentLine(active)+'<small>坐标 ('+active.x+', '+active.y+')</small>'+(active.core?'<p>必须存活。可接受治疗，敌人可将其选为攻击目标。</p>':'')
+  return
+ }
+ if(active?.turns){
+  $('detail').innerHTML='<h3>'+label(active)+' · 双行动</h3>'+forecast+dualPanel(active)+enemyHtml(active.deckIndex)
+  return
+ }
+ $('detail').innerHTML=active?(active.portrait?'<img class="portrait" alt="" src="'+active.portrait+'.png">':'')+'<h3>'+label(active)+' <small>'+(active.hidden?'门后预览':finished(active)?'已行动':active.active?'行动中':'待行动')+'</small></h3>'+forecast+(active.player?playerCards(active)+'<small>普通攻击 · 修正牌顺序</small>'+pileHtml(data.players.find(p=>p.name===active.name)?.groups||[]):card(active.predicted?'本轮预计 · 先攻':'本轮行动 · 先攻',active.current,active.reason,active.elite,spentNPC(active))+card('下轮预计 · 先攻',active.upcoming,active.reason,active.elite)+'<small>按当前牌库顺序显示，未确定的洗牌结果不作预测。</small>'+((active.enemy||active.ally)?enemyHtml(active.deckIndex):'')):''
 }
-document.onclick=e=>{let t=e.target.closest('[data-i]');if(t&&data){tab(false);hideTip();selected=key(data.rows[t.dataset.i]);render();if(t.closest('.unit'))document.querySelector('aside').scrollTop=0}}
+document.onclick=e=>{
+ const t=e.target.closest('[data-i],[data-owner]')
+ if(!t||!data)return
+ const jump=t.dataset.owner!==undefined
+ const r=data.rows[jump?t.dataset.owner:t.dataset.i]
+ if(!r)return
+ tab(false);hideTip();selected=key(r)
+ if(jump&&box){
+  stopTurn();stopPan()
+  const [cx,cy]=rotatePoint(...xy(r.x,r.y),turns),[,,w,h]=box
+  setView([cx-w/2,cy-h/2,w,h])
+ }
+ render()
+ if(jump)$('detail').scrollIntoView({block:'start'})
+ else if(t.closest('.unit'))document.querySelector('aside').scrollTop=0
+}
 const effects={Air:'风',Ice:'冰',Fire:'火',Earth:'土',Dark:'暗',Light:'光',Brittle:'脆弱',AddTarget:'增加目标',Damage1Trap:'伤害陷阱 1',DamageIfTargetMoves:'目标移动时受伤',Heal2Trap:'治疗陷阱 2',Self:'自身',Ally:'队友','1Ally':'一名队友',Ward:'守护',RefreshItem:'刷新物品',CreateIce:'生成冰面',Regenerate:'再生',Attack2Rolling:'额外攻击 2',Shield:'护盾',Pierce:'穿透',Curse:'诅咒',Bless:'祝福',Pressure:'压力',TrophyToken:'战利品标记',Resonance:'共鸣',Damage1Range1:'相邻伤害 1',ShowNextAbilityCard:'查看下张行动牌',AddAttack1ForEachAllyAdjToTarget:'目标身旁每名友军增加 1 攻击',Heal2BlessAlly:'队友治疗 2 和祝福',ImproveTrapDamage2OrHeal2:'陷阱伤害或治疗 +2',KillSummon:'消灭召唤物',PushOrPull:'推或拉',Strengthen:'强化'}
 function modText(id,math){
  const value=math.replace('*','×')
@@ -701,7 +829,14 @@ function chains(cards){
  if(group.length)groups.push(group)
  return groups
 }
-function lootOrder(deck,count){
+function lootOrder(deck,count,cards){
+ if(cards){
+  const names=['','钱币','木材','金属','皮革','箭藤','斧果','尸菇','焰果','岩根','雪蓟','随机物品']
+  return cards.map(([type,amount,bonus])=>{
+   const quantity=[0,1,2,3,count<4?2:1,count<3?2:1][amount]+bonus
+   return names[type]+(type===11?'':' ×'+quantity)
+  })
+ }
  const result=[]
  for(const n of deck){
   if(n===0)break
@@ -717,7 +852,7 @@ function lootOrder(deck,count){
 }
 function pileHtml(groups){
  if(!groups.length)return '<small>等待牌库更新</small>'
- return groups.map((g,i)=>'<div class="chain"><small>'+(i?i+1:'下次')+'</small><div>'+g.map(c=>'<span class="chip '+cardMark(c)+(c.rolling?' rolling':'')+'" title="'+escapeText(c.id)+'">'+escapeText(c.text)+(c.rolling?' ↻':'')+(c.shuffle?' · 洗牌':'')+'</span>').join(' → ')+(g.at(-1).rolling?' → 待重洗':'')+'</div></div>').join('')
+ return groups.map((g,i)=>'<div class="chain"><small>'+(i?i+1:'下次')+'</small><div>'+g.map(c=>modifierChip(c,escapeText(c.text)+(c.rolling?' ↻':'')+(c.shuffle?' · 洗牌':''),c.rolling?' rolling':'')).join(' → ')+(g.at(-1).rolling?' → 待重洗':'')+'</div></div>').join('')
 }
 function enemyHtml(i){
  return '<div class="kicker">'+(['敌方','敌方二','友军'][i])+'攻击修正 · 阵营共用</div>'+pileHtml(data.enemies[i])
@@ -725,7 +860,7 @@ function enemyHtml(i){
 function drawForecast(){
  const players=data.players
  const closed=[...$('draws').querySelectorAll('details')].map(d=>!d.open)
- $('draws').innerHTML='<div class="kicker">公共战利品牌库 · 剩余 '+data.loot.length+' 张</div><div class="loot">'+(data.loot.map((l,i)=>'<span class="chip">'+(i?i+1+'. ':'下次 ')+escapeText(l)+'</span>').join('')||'无剩余牌')+'</div><small>按拾取顺序抽取。数量为基础值，未计入奖励和强化。</small>'+data.enemies.map((_,i)=>data.rows.some(r=>(r.enemy||r.ally)&&r.deckIndex===i)?enemyHtml(i):'').join('')+'<div class="kicker">玩家攻击修正 · 普通抽取</div>'+players.map((p,i)=>'<details '+(closed[i]?'':'open')+'><summary>'+escapeText(p.displayName||p.name.replace(/ID$/,''))+'</summary>'+pileHtml(p.groups)+'</details>').join('')+'<small>↻ 表示连抽，箭头右侧为后续牌。按实时牌序显示，优势、劣势、技能和洗牌会改变实际抽取。</small>'
+ $('draws').innerHTML='<div class="kicker">公共战利品牌库 · 剩余 '+data.loot.length+' 张</div><div class="loot">'+(data.loot.map((l,i)=>'<span class="chip">'+(data.lootChoice&&i<2&&data.loot.length>1?'候选 '+(i+1)+' ':i?i+1+'. ':'下次 ')+escapeText(l)+'</span>').join('')||'无剩余牌')+'</div><small>'+(data.lootCards?'按当前战利品牌表和抽取顺序显示。':'未读到战役牌表，按默认牌表估算，未计强化。')+(data.lootChoice?'有角色具备战利品优势，实际抽取取决于拾取者和选择。':'')+'</small>'+data.enemies.map((_,i)=>data.rows.some(r=>(r.enemy||r.ally)&&r.deckIndex===i)?enemyHtml(i):'').join('')+'<div class="kicker">玩家攻击修正 · 普通抽取</div>'+players.map((p,i)=>'<details '+(closed[i]?'':'open')+'><summary>'+escapeText(p.displayName||p.name.replace(/ID$/,''))+'</summary>'+pileHtml(p.groups)+'</details>').join('')+'<small>↻ 表示连抽，箭头右侧为后续牌。按实时牌序显示，优势、劣势、技能和洗牌会改变实际抽取。</small>'
 }
 function tab(draw){
  $('draws').hidden=!draw;$('units').hidden=draw
@@ -757,9 +892,10 @@ $('behind').onclick=()=>{
 }
 window.receive=(time,state)=>{
  if(Date.now()-time>15000||time===stamp&&data)return
- if(!data||state.scenario!==data.scenario){stopTurn();selected=null;box=null;turns=0}
+ if(!data||state.scenario!==data.scenario){stopPan();stopTurn();selected=null;box=null;turns=0}
+ for(const r of state.rows)prepareDualTurn(r,state.mission)
  state.enemies=state.enemies.map(enemyPile)
- state.loot=lootOrder(state.loot,state.partySize)
+ state.loot=lootOrder(state.loot,state.partySize,state.lootCards)
  for(const p of state.players)p.groups=chains(p.cards)
  stamp=time;displayBoard(state)
 }

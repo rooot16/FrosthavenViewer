@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 // Layout from the matching x64 Unity Mono runtime and ScenarioRuleLibrary metadata.
 sealed class FrostBattle : IDisposable {
@@ -117,7 +118,8 @@ sealed class FrostBattle : IDisposable {
                 ClassName(Q(b,32))=="ScenarioState" && Ptr(Q(b,72)+24)==w*h;
         }catch(InvalidDataException){return false;}
     }
-    long Locate(){
+    long lootStatic,lootScenario;
+    long Locate(long domain=0){
         const int block=1024*1024;
         byte[] buf=new byte[block+96];
         Region r;
@@ -128,6 +130,17 @@ sealed class FrostBattle : IDisposable {
                 int n=(int)Math.Min(buf.Length,r.start+r.size-a);
                 if(!Copy(a,buf,n))continue;
                 for(int j=0;j+96<=n;j+=8){
+                    if(domain!=0){
+                        // MonoVTable shares the domain of ScenarioState. CLootDeck inherits Object's four virtual slots.
+                        if(Q(buf,j+16)!=domain||!Aligned(Q(buf,j)))continue;
+                        try{
+                            long klass=Q(buf,j);
+                            if(Ptr(klass)!=klass||Encoding.ASCII.GetString(Bytes(Ptr(klass+72),10))!="CLootDeck\0")continue;
+                            long storage=Ptr(a+j+104);
+                            if(Aligned(storage)&&ClassName(Ptr(storage+16))=="LootCard[]")return storage;
+                        }catch(InvalidDataException){}
+                        continue;
+                    }
                     int w=I(buf,j+56),h=I(buf,j+60);
                     if(w<1||h<1||w>1024||h>1024||!Aligned(Q(buf,j+32))||
                        !Aligned(Q(buf,j+64))||!Aligned(Q(buf,j+72))||!Aligned(Q(buf,j+80))) continue;
@@ -254,7 +267,106 @@ sealed class FrostBattle : IDisposable {
         const int Blocked=1, Edge=2;
         return (I(Bytes(hex+40,4),0)&(Blocked|Edge))==0?visible:null;
     }
-    object[] ReadCell(Fields t,Room first,Room second,int standard){
+    sealed class Mission {
+        public int number;
+        public long dualScript,dualBoss;
+        public readonly Dictionary<long,string> elements=new Dictionary<long,string>();
+        public readonly Dictionary<long,long> props=new Dictionary<long,long>();
+    }
+    Mission ReadMission(Fields live,Fields scenario){
+        var mission=new Mission();
+        try{
+            string id=Text(scenario.Ref("m_ID"))+" "+Text(live.Ref("ID"))+" "+Text(live.Ref("Name"));
+            var match=Regex.Match(id,@"(?i)(?:FH_?(?:Scenario_Campaign_)?|FS_)(\d{1,3})(?!\d)");
+            if(match.Success)mission.number=int.Parse(match.Groups[1].Value);
+            foreach(long script in Items(live.Ref("ScenarioScripts"))){
+                var type=ClassName(script);
+                var key=Regex.Match(type,@"^ScenarioScript_FH(\d+)$");
+                if(!key.Success)continue;
+                mission.number=int.Parse(key.Groups[1].Value);
+                if(mission.number==68||mission.number==83){
+                    mission.dualScript=script;
+                    mission.dualBoss=ReadFields(script).Ref("_boss");
+                    break;
+                }
+                if(mission.number!=67)continue;
+                var fields=ReadFields(script);
+                var points=Items(fields.Ref("_elementTiles")).ToArray();
+                long values=fields.Ref("_elements");
+                if(values==0||points.Length!=Ptr(values+24))break;
+                string[] icons={"fire","ice","air","earth","light","dark"};
+                for(int i=0;i<points.Length;i++){
+                    int element=I(Bytes(values+32+i*4,4),0);
+                    if(element>=0&&element<icons.Length)mission.elements[Ptr(points[i]+16)]=icons[element];
+                }
+                break;
+            }
+        }catch(InvalidDataException){}
+        return mission;
+    }
+    // FH068 and FH083 share BossHasMonsterCardExtraTurnScenarioScript.
+    // Its first-turn flags clear when the game advances to the second initiative.
+    object DualTurn(Mission mission,long unit,long cls,byte[] stats,Dictionary<string,long> classes,Art art){
+        var script=ReadFields(mission.dualScript);
+        long bossClass=script.Ref("BossClass"),monsterClass=script.Ref("_monsterClass");
+        if(monsterClass==0)monsterClass=cls;
+        long boss=0,monster=0;
+        if(bossClass!=0)boss=ReadFields(Pool(bossClass,classes)).Ref("m_RoundAbilityCard");
+        var normal=ReadFields(Pool(monsterClass,classes));
+        monster=normal.Ref("m_RoundAbilityCard");
+        bool bossFirst=script.Flag("_bossIsFirst"),monsterFirst=script.Flag("_monsterIsFirst");
+        if(bossFirst||monsterFirst){
+            // The script holds the exact two cards, including class overrides.
+            boss=script.Ref("_bossCard");
+            monster=script.Ref("_monsterCard");
+        }
+        bool bossPredicted=boss==0,monsterPredicted=monster==0;
+        if(bossPredicted&&bossClass!=0)
+            boss=Items(ReadFields(Pool(bossClass,classes)).Ref("m_AbilityCards")).FirstOrDefault();
+        if(monsterPredicted)monster=Items(normal.Ref("m_AbilityCards")).FirstOrDefault();
+        long special=ReadFields(unit).Ref("OverrideRoundAbilityCard");
+        string remaining="";
+        if(!bossFirst&&!monsterFirst&&!bossPredicted&&!monsterPredicted)
+            remaining=special==boss?"boss":"monster";
+        return new {bossCard=Card(boss,stats,art),monsterCard=Card(monster,stats,art),
+                    bossPredicted,monsterPredicted,remaining,bossFirst,monsterFirst};
+    }
+    void AddObjectives(Mission mission,Fields scenario,HashSet<long> visible,HashSet<long> hidden,List<object> rows,Art art){
+        foreach(long unit in Items(scenario.Ref("m_Objects"))){
+            var a=ReadFields(unit);
+            long prop=a.Ref("m_PropAttachedTo");
+            if(prop!=0&&!mission.props.ContainsKey(unit))mission.props[unit]=prop;
+        }
+        foreach(var pair in mission.props){
+            var a=ReadFields(pair.Key);
+            long pos=a.Ref("m_ArrayIndex");
+            if(!visible.Contains(pos)||a.Int("m_Health")<=0||a.Flag("PhasedOut")||a.Flag("Deactivated"))continue;
+            var prop=ReadFields(pair.Value);
+            long info=prop.Ref("PropHealthDetails");
+            if(info==0)continue;
+            var details=ReadFields(info);
+            if(!details.Flag("HasHealth"))continue;
+            int faction=a.Int("m_Type");
+            bool core=mission.number==67;
+            string key=Text(details.Ref("CustomLocKey"));
+            string title=core?"元素核心基座":art.Title(key);
+            if(title==""||title==key)title=core?"元素核心基座":"场景目标";
+            string image;
+            if(!mission.elements.TryGetValue(pos,out image))image=core?"wild":"propquest";
+            int focus=core?1:99;
+            long cls=a.Ref("m_Class");
+            if(!core&&cls!=0&&ClassName(cls)=="CMonsterClass"){
+                var monster=ReadFields(cls);
+                if(monster.Flag("m_FocusingInitiative"))focus=monster.Int("m_FocusingInitiative",4);
+            }
+            rows.Add(new {id=rows.Count,objective=true,name=title,displayName=title,portrait=image,
+                x=a.Int("m_ArrayIndex"),y=a.Int("m_ArrayIndex",4),hidden=hidden.Contains(pos),
+                player=false,enemy=!core&&(faction==1||faction==4),ignoreFocus=details.Flag("IgnoredByAIFocus")||(!core&&faction>=5),
+                hp=a.Int("m_Health"),max=a.Int("m_MaxHealth"),shield=a.Flag("CachedShieldNeutralized")?0:a.Int("CachedShieldValue"),
+                initiative=focus,core});
+        }
+    }
+    object[] ReadCell(Mission mission,Fields t,Room first,Room second,int standard){
         bool water=t.Flag("TreatAsWater")||(first!=null&&first.water)||(second!=null&&second.water);
         bool ice=t.Flag("TreatAsIce")||(first!=null&&first.ice)||(second!=null&&second.ice);
         bool difficult=t.Flag("TreatAsDifficult"),hazard=t.Flag("TreatAsHazardous"),block=false,trap=false,solid=false;
@@ -262,6 +374,8 @@ sealed class FrostBattle : IDisposable {
         foreach(var prop in Items(t.Ref("m_Props"))){
             var h=Bytes(prop,192);
             if(h[178]!=0)continue;
+            if(Q(h,136)!=0&&Q(h,128)!=0&&ClassName(Q(h,136))=="CObjectActor")
+                mission.props[Q(h,136)]=prop;
             string kind=ClassName(prop);
             int type=I(h,172);
             object effects=null;
@@ -288,6 +402,33 @@ sealed class FrostBattle : IDisposable {
         int layers=(water?1:0)|(ice?2:0)|(difficult?4:0)|(hazard?8:0);
         return new object[]{t.Int("m_ArrayIndex"),t.Int("m_ArrayIndex",4),terrain,items,(first??second).name,layers,(first??second).hidden};
     }
+    // DrawNext indexes AllCards, which the campaign can replace independently of the deck order.
+    int[][] LootDefinitions(long state,int[] deck){
+        if(deck.Length==0)return new int[0][];
+        try{
+            if(lootScenario!=state){
+                long domain=Ptr(Ptr(state)+16);
+                lootStatic=Aligned(domain)?Locate(domain):0;
+                lootScenario=state;
+            }
+            if(lootStatic==0)return null;
+            long table=Ptr(lootStatic);
+            if(table==0||Ptr(table+24)==0)table=Ptr(lootStatic+16);
+            if(ClassName(table)!="LootCard[]")return null;
+            long count=Ptr(table+24);
+            if(count<=deck.Max()||count>4096)return null;
+            // Mono value-type arrays omit the object header. LootCard has a 32-byte stride.
+            var bytes=Bytes(table+32,32*(deck.Max()+1));
+            var result=new List<int[]>();
+            foreach(int id in deck){
+                int offset=id*32;
+                int type=I(bytes,offset),amount=I(bytes,offset+4),bonus=I(bytes,offset+8);
+                if(type<1||type>11||amount<0||amount>5||bonus<0)return null;
+                result.Add(new[]{type,amount,bonus});
+            }
+            return result.ToArray();
+        }catch(InvalidDataException){return null;}
+    }
     // The zero delimiter separates available loot from cards already taken.
     int[] RemainingLoot(Fields live){
         long list=live.Ref("LootDeck");
@@ -298,7 +439,70 @@ sealed class FrostBattle : IDisposable {
         if(n<0||n>4096||Ptr(Q(head,0)+24)<n)throw new InvalidDataException();
         return Bytes(Q(head,0)+32,n).TakeWhile(id=>id!=0).Select(id=>(int)id).ToArray();
     }
-    object ReadSelection(long unit,long cls,Art art,ref int initiative,out int secondary){
+    string PlayerCardTitle(long ptr,Art art){
+        string raw=Text(Ptr(ptr+24));
+        int number;
+        if(int.TryParse(raw,out number))return art.HeroCardName(number)??raw;
+        string title=art.Title(raw);
+        if(title.Contains("_character_ability_cards_")){
+            string alias=title.TrimStart('0');
+            string translated=art.Title(alias);
+            if(translated==alias)translated=art.Title(alias.PadLeft(alias.Length+Math.Max(0,3-alias.IndexOf('_')),'0'));
+            if(!translated.Contains("_character_ability_cards_"))title=translated;
+        }
+        return title;
+    }
+    // Copy the live generator once. Only the local seed array advances during simulation.
+    sealed class RandomCopy {
+        public int a,b;
+        public int[] seeds=new int[56];
+        public int Next(int count){
+            a=a%55+1;b=b%55+1;
+            int sample=seeds[a]-seeds[b];
+            if(sample==int.MaxValue)sample--;
+            if(sample<0)sample+=int.MaxValue;
+            seeds[a]=sample;
+            return (int)(sample*(1.0/int.MaxValue)*count);
+        }
+    }
+    RandomCopy CopyRandom(long rng){
+        if(rng==0)return null;
+        var random=ReadFields(rng);
+        long array=random.Ref("SeedArray");
+        int a=random.Int("inext"),b=random.Int("inextp");
+        if(a<0||a>55||b<0||b>55||Ptr(array+24)!=56)return null;
+        var copy=new RandomCopy{a=a,b=b};
+        Buffer.BlockCopy(Bytes(array+32,56*4),0,copy.seeds,0,56*4);
+        return copy;
+    }
+    string ShortRestPreview(Fields live,Fields state,Fields actor,Art art){
+        try{
+            var discarded=Items(state.Ref("m_DiscardedAbilityCards")).ToList();
+            if(live.Flag("FreeShortRest")||live.Flag("FreeShortRestButMuddle"))return "免费短休，无需烧牌";
+            if(actor.Flag("UseTakenPileForShortRest")||state.Flag("m_ImprovedShortRest"))
+                return "特殊短休，暂不预测";
+            if(discarded.Count<2)return "弃牌不足两张";
+            if(state.Flag("m_ExcludedCardsFromShortRest")){
+                var excluded=new HashSet<long>(Items(state.Ref("m_ExcludedFromShortRestAbilityCards")));
+                discarded.RemoveAll(excluded.Contains);
+            }
+            if(discarded.Count==0)return "没有可烧的弃牌";
+            var cards=discarded.OrderBy(p=>ReadFields(p).Int("ID")).ToArray();
+            int index=0;
+            if(cards.Length>1){
+                var rng=CopyRandom(live.Ref("m_ScenarioRNG"));
+                if(rng==null)return "随机数尚未就绪";
+                index=rng.Next(cards.Length);
+            }
+            long card=cards[index];
+            string title=PlayerCardTitle(card,art);
+            int number;
+            if(int.TryParse(title,out number)||string.IsNullOrEmpty(title)||title.Contains("_character_ability_cards_"))
+                title=art.HeroCardName(ReadFields(card).Int("ID"));
+            return title??"暂未读取到牌名";
+        }catch(InvalidDataException){return "暂时无法读取";}
+    }
+    object ReadSelection(Fields live,long unit,long cls,Art art,ref int initiative,out int secondary){
         bool locked=initiative!=999;
         var state=ReadFields(cls);
         var actor=ReadFields(unit);
@@ -319,14 +523,7 @@ sealed class FrostBattle : IDisposable {
             int speed=I(Bytes(ptr+64,4),0);
             if(cards.Count==0)primary=speed;
             else if(cards.Count==1)secondary=speed;
-            string raw=Text(Ptr(ptr+24));
-            string title=art.Title(raw);
-            if(title.Contains("_character_ability_cards_")){
-                string alias=title.TrimStart('0');
-                string translated=art.Title(alias);
-                if(translated==alias)translated=art.Title(alias.PadLeft(alias.Length+Math.Max(0,3-alias.IndexOf('_')),'0'));
-                if(!translated.Contains("_character_ability_cards_"))title=translated;
-            }
+            string title=PlayerCardTitle(ptr,art);
             cards.Add(new {title,speed});
         }
         if(!locked){
@@ -334,7 +531,7 @@ sealed class FrostBattle : IDisposable {
             int value=state.Flag("m_TempSetInitiative")?state.Int("m_TempSetInitiative",4):rest?99:primary;
             if(value!=999)initiative=value+bonus+(slow&&!rest?30:0);
         }
-        return new {cards,rest,slow,locked,confirmed=committed.Count>0};
+        return new {cards,rest,slow,locked,shortRest=ShortRestPreview(live,state,actor,art),confirmed=committed.Count>0};
     }
     object PlayerDraws(long unit,Art art){
         long cls=ReadFields(unit).Ref("m_Class");
@@ -360,6 +557,9 @@ sealed class FrostBattle : IDisposable {
         long state=Q(manager,32),game=Q(manager,80),tiles=Q(manager,72);
         var live=ReadFields(state);
         var scenario=ReadFields(game);
+        var mission=ReadMission(live,scenario);
+        List<string> rules;
+        art.scenarioRules.TryGetValue(mission.number,out rules);
         int round=live.Int("RoundNumber"),size=I(manager,56)*I(manager,60);
         if(size<=0||size>1024*1024)throw new InvalidDataException();
         var refs=Bytes(tiles+32,size*8);
@@ -385,7 +585,7 @@ sealed class FrostBattle : IDisposable {
                 if(first!=null&&first.hidden)first=null;
                 if(second!=null&&second.hidden)second=null;
             }
-            cells.Add(ReadCell(t,first,second,standard));
+            cells.Add(ReadCell(mission,t,first,second,standard));
             visible.Add(t.Ref("m_ArrayIndex"));
         }
         var classes=new Dictionary<string,long>(StringComparer.OrdinalIgnoreCase);
@@ -402,8 +602,12 @@ sealed class FrostBattle : IDisposable {
         classes.Remove("");
         var players=Items(scenario.Ref(groups[0])).Select(u=>PlayerDraws(u,art)).Where(p=>p!=null).ToArray();
         var loot=RemainingLoot(live);
+        var lootCards=LootDefinitions(state,loot);
         long party=live.Ref("Players");
         int partySize=party==0?players.Length:I(Bytes(party+24,4),0);
+        bool lootChoice=false;
+        try{lootChoice=Items(party).Any(player=>ReadFields(player).Flag("HasLootCardAdvantage"));}
+        catch(InvalidDataException){}
         var placed=new HashSet<long>();
         var rows=new List<object>();
         for(int slot=0;slot<groups.Length;slot++)foreach(long unit in Items(scenario.Ref(groups[slot]))){
@@ -415,7 +619,7 @@ sealed class FrostBattle : IDisposable {
             string name=Text(Ptr(cls+16));
             bool boss=false,elite=false,predicted=false,flying=a.Flag("Flying");
             string reason="无怪物牌组";
-            object current=null,upcoming=null;
+            object current=null,upcoming=null,dual=null;
             int conditions=0;
             int positive=0,innatePierce=0,baseShield=0;
             bool invisible=false,advantage=false,defensive=false,immune=false;
@@ -444,7 +648,16 @@ sealed class FrostBattle : IDisposable {
                 flying|=stats[100]!=0;
                 advantage=stats[101]!=0;defensive=stats[102]!=0;immune=stats[103]!=0;
                 baseShield=I(stats,80);innatePierce=I(stats,92);
-                var pool=ReadFields(Pool(cls,classes));
+                if(unit==mission.dualBoss||(mission.number==68&&name=="TheTormentorID")||
+                   (mission.number==83&&name=="GiantPiranhaPigID")){
+                    boss=true;
+                    if(mission.number==68)flying=true;
+                    if(mission.number==83)baseShield=Math.Max(1,baseShield);
+                    try{dual=mission.dualScript!=0?DualTurn(mission,unit,cls,stats,classes,art):new {unavailable=true};}
+                    catch(InvalidDataException){dual=new {unavailable=true};}
+                }
+                long poolId=Pool(cls,classes);
+                var pool=ReadFields(poolId);
                 long special=ClassName(unit)=="CEnemyActor"?a.Ref("OverrideRoundAbilityCard"):0;
                 long revealed=pool.Ref("m_RoundAbilityCard");
                 long first=special!=0?special:revealed;
@@ -454,7 +667,7 @@ sealed class FrostBattle : IDisposable {
                 if(first==0){
                     bool fixedAction=!Items(pool.Ref("m_AbilityCardsPool")).Any()&&!Items(pool.Ref("m_DiscardedAbilityCards")).Any();
                     if(fixedAction)current=Basic(c,stats);
-                    reason=current!=null?"使用基础行动":fixedAction?"暂无可读牌组":"等待重洗牌库";
+                    reason=current!=null?"使用基础行动":fixedAction?"暂无可读牌组":"牌序未确定，等待翻牌";
                 }else if(ReadFields(first).Flag("m_Shuffle"))reason="回合末洗牌，顺序未定";
                 else{
                     int next=predicted?1:0;
@@ -465,16 +678,18 @@ sealed class FrostBattle : IDisposable {
             int initiative=a.Flag("InitiativeLockedDuringRound")?a.Int("InitiativeLockedDuringRound",4):999;
             int secondary=999;
             object selection=player&&ClassName(cls)=="CCharacterClass"&&ClassName(unit)=="CPlayerActor"?
-                ReadSelection(unit,cls,art,ref initiative,out secondary):null;
+                ReadSelection(live,unit,cls,art,ref initiative,out secondary):null;
             string portrait=art.Portrait(name,elite);
             placed.Add(a.Ref("m_ArrayIndex"));
             rows.Add(new {id=rows.Count,hidden=hiddenTiles.Contains(a.Ref("m_ArrayIndex")),name,displayName=art.UnitTitle(name),portrait,x=a.Int("m_ArrayIndex"),y=a.Int("m_ArrayIndex",4),player,
                 deckIndex=slot==4?1:slot==3?2:0,enemy=slot==1||slot==4,elite,boss,hp=a.Int("m_Health"),max=a.Int("m_MaxHealth"),
-                done=a.Flag("m_PlayedThisRound"),active=a.Flag("TurnStarted"),predicted,current,upcoming,reason,
+                done=a.Flag("m_PlayedThisRound"),active=a.Flag("TurnStarted"),predicted,current,upcoming,dual,reason,
                 initiative,secondary,selection,conditions,positive,advantage,defensive,immune,innatePierce,standee,targetedAdv,targetedDis,
                 shield=a.Flag("CachedShieldNeutralized")?0:Math.Max(baseShield,a.Int("CachedShieldValue")),healBlocked=a.Flag("CachedHealingBlocked"),ally=slot==3,
                 invisible,flying=flying&&(conditions&256)==0});
         }
+        try{AddObjectives(mission,scenario,visible,hiddenTiles,rows,art);}
+        catch(InvalidDataException){}
         // Unrevealed rooms may only have scenario records until the door opens.
         var reserves=new[]{"Monsters","AllyMonsters","Enemy2Monsters","NeutralMonsters"};
         if(hiddenTiles.Count>0)for(int slot=0;slot<reserves.Length;slot++){
@@ -493,6 +708,6 @@ sealed class FrostBattle : IDisposable {
             }
         }
         if(cells.Count==0||Ptr(root+80)!=game||Ptr(root+72)!=tiles||Ptr(root+32)!=state||ReadFields(state).Int("RoundNumber")!=round)return null;
-        return new {scenario=Text(live.Ref("Name")),round,cells,rows,players,partySize,loot,enemies=new[]{EnemyDraws(managerState,16),EnemyDraws(managerState,32),EnemyDraws(managerState,24)},images=art.common,scene,hazardDamage};
+        return new {scenario=Text(live.Ref("Name")),round,mission=mission.number,rules,cells,rows,players,partySize,loot,lootCards,lootChoice,enemies=new[]{EnemyDraws(managerState,16),EnemyDraws(managerState,32),EnemyDraws(managerState,24)},images=art.common,scene,hazardDamage};
     }
 }
