@@ -4,7 +4,7 @@ FHViewer 是《霜港迷城》Steam PC 版的非官方战局助手。在本机�
 
 ## 使用
 
-1. 在 Windows 64 位系统上，从 [Releases](https://github.com/rooot16/FrosthavenViewer/releases) 下载并解压 `FHViewer-v0.2.0-win-x64.zip`。
+1. 在 Windows 64 位系统上，从 [Releases](https://github.com/rooot16/FrosthavenViewer/releases) 下载并解压 `FHViewer-v0.2.1-win-x64.zip`。
 2. 启动游戏并运行 `FHViewer.exe`，浏览器会自动打开。进入战斗后等待地图更新，使用期间保持控制台开启。
 3. 单击单位查看详情。按住 Tab 显示血条、护盾和顺序，Esc 取消选择。左键拖动平移，中键拖动旋转，滚轮缩放。
 
