@@ -152,15 +152,15 @@ sealed class Art {
             string key;
             if(n<=0||n>256||at+108>b.Length||!keys.TryGetValue(Encoding.UTF8.GetString(b,4,n),out key)||index.ContainsKey(key))continue;
             int w=BitConverter.ToInt32(b,at+8),h=BitConverter.ToInt32(b,at+12),fmt=BitConverter.ToInt32(b,at+24);
-            if(w<=0||h<=0||w>8192||h>8192||(fmt!=10&&fmt!=12))continue;
+            if(w<=0||h<=0||w>8192||h>8192||(fmt!=10&&fmt!=12&&fmt!=4))continue;
             int inline=BitConverter.ToInt32(b,at+92);
             long start=inline>0?address+at+96:source.streamStart+BitConverter.ToInt64(b,at+96);
             int size=inline>0?inline:BitConverter.ToInt32(b,at+104);
-            if(start<0||size<w*h/(fmt==10?2:1))continue;
+            if(start<0||size<TextureSize(w,h,fmt))continue;
             if(source.plain){
                 if(inline!=0||at+133>b.Length||Encoding.ASCII.GetString(b,at+112,21)!="resources.assets.resS")continue;
-                while(w>=512&&h>=512&&size>=w*h/(fmt==10?2:1)*5/4){
-                    int level=w*h/(fmt==10?2:1);
+                while(w>=512&&h>=512&&size>=TextureSize(w,h,fmt)*5/4){
+                    int level=TextureSize(w,h,fmt);
                     start+=level;size-=level;w/=2;h/=2;
                 }
             }
@@ -266,23 +266,46 @@ sealed class Art {
         if(id=="reinforcement")return "援军";
         return Regex.Replace(name,"(Elite)?ID$","");
     }
+    // Class IDs and the shipped texture names use different spellings and word order.
+    static readonly Dictionary<string,string> portraitAliases=new Dictionary<string,string>{
+        {"lightningeel","lightingeel"},{"lightningeelsea","lightingeel"},
+        {"artificer","artificier"},{"harbingerofshadow","harbingershadow"},
+        {"helpervillager","helpervilliger"},{"hobblinghound","hobbledhound"},
+        {"caravanwagon","wagon"},{"craintallengyr","crain"},{"denpanghelper","denpang"},
+        {"thebluebrother","brothersblue"},{"theredbrother","brothersred"},
+        {"thepowercore","powercore"},{"therender","render"},{"theinfuser","infuser"},
+        {"vestigeoftheimprisonedgod","vestigeofimprisonedgod"},{"scabwit","vermlingscabwid"},
+        {"repairbot","hiverepairdrone"},{"zuspawn","zuswarm"},{"grundel","gurndel"},
+        {"villager01","helpervilliger"},{"villager02","helpervilliger"},{"villager","helpervilliger"},
+        {"cityguardarcher","cityarcher"},{"cityguardswordofjustice","flamingswordofjustice"},
+        {"thecoralcorpse","coralcorpse"},{"themaw","hungrymaw"},{"theorphanally","theorphan"},
+        {"fishkingally","fishking"},{"theshimmermirrored","theshimmer"},{"mirrorentity","mirroredentity"},
+        {"mirroredcharacter111simplified","mirroredentity"},{"algoxsnowspeakerorange","algoxsnowspeaker"},
+        {"blacksmith","theblacksmith"},{"harrower","harrowerinfester"}
+    };
     public string Portrait(string name,bool elite){
-        string id="p"+Regex.Replace(name.ToLowerInvariant(),"[^a-z0-9]","");
-        if(id.EndsWith("id"))id=id.Substring(0,id.Length-2);
+        string id=Regex.Replace(name.ToLowerInvariant(),"[^a-z0-9]","");
+        id=Regex.Replace(id,"id$","");
+        // Scenario suffixes can precede or follow the elite marker.
+        id=Regex.Replace(id,"elite[0-9]+$","elite");
+        id=Regex.Replace(id,"s[0-9]+$","");
         if(id.EndsWith("elite")){elite=true;id=id.Substring(0,id.Length-5);}
-        string exact=(elite?Load(id+"elite"):null)??Load(id);
+        id=Regex.Replace(id,"s[0-9]+$","");
+        string alias;
+        if(portraitAliases.TryGetValue(id,out alias))id=alias;
+        id=Regex.Replace(id,"^algox(archer|guard|priest|scout)snowspeaker$","algox$1");
+        id=Regex.Replace(id,"^fracturedlieutenant(clawcrusher|mindsnipper|wavethrower)(dark|light|earth|ice|air|fire)$","lurker$1");
+        if(id=="dummyhealthdoor")return Load("propdoor")??Load("punknown");
+        string exact=(elite?Load("p"+id+"elite"):null)??Load("p"+id);
         if(exact!=null)return exact;
-        // Scenario variants and summons can omit the owner prefix in the class ID.
-        id=Regex.Replace(id,@"s[0-9]+$","");
-        if(id.Length<5)return null;
-        if(index.ContainsKey(id))return Load(id);
+        // Only try owner-prefixed summons. A generic suffix can match an unrelated boss.
         string match=null;
-        foreach(string k in index.Keys){
-            if(!k.StartsWith("p")||!k.EndsWith(id.Substring(1)))continue;
-            if(match!=null)return null;
-            match=k;
+        foreach(var pair in keys){
+            if(!pair.Key.StartsWith("FH_UI_SUMMONS_")||!pair.Value.EndsWith(id))continue;
+            if(match!=null)return Load("punknown");
+            match=pair.Value;
         }
-        return match==null?null:Load(match);
+        return Load(match??"punknown");
     }
     string Load(string key){
         Texture texture;
@@ -291,7 +314,7 @@ sealed class Art {
         if(!index.TryGetValue(key,out texture))return null;
         try{
             int w=texture.width,h=texture.height,fmt=texture.format;
-            byte[] pixels=texture.source.Pixels(texture.start,w*h/(fmt==10?2:1));
+            byte[] pixels=texture.source.Pixels(texture.start,TextureSize(w,h,fmt));
             Decode(pixels,w,h,fmt,Path.Combine(dir,key+".png"));
             return saved[key]=key;
         }catch(Exception e){
@@ -329,11 +352,18 @@ sealed class Art {
             v|=((((a>>shift)&255)*k+((b>>shift)&255))/ (k+1))<<shift;
         return v;
     }
+    static int TextureSize(int w,int h,int fmt){
+        return fmt==4?w*h*4:w*h/(fmt==10?2:1);
+    }
     static void Decode(byte[] data,int w,int h,int fmt,string file){
         // DXT1 / DXT5 blocks are stored from the bottom row up.
         var colors=new int[4];var alpha=new int[8];var image=new int[w*h];
         int p=0;
-        for(int y=0;y<h;y+=4)for(int x=0;x<w;x+=4){
+        if(fmt==4){
+            // Uncompressed RGBA32, used by the Hulking Pillar portrait.
+            for(int y=h-1;y>=0;y--)for(int x=0;x<w;x++,p+=4)
+                image[y*w+x]=(data[p+3]<<24)|(data[p]<<16)|(data[p+1]<<8)|data[p+2];
+        }else for(int y=0;y<h;y+=4)for(int x=0;x<w;x+=4){
             ulong mask=0;
             if(fmt==12){
                 alpha[0]=data[p];alpha[1]=data[p+1];
