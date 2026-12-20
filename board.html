@@ -1,5 +1,5 @@
 <!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FHViewer · 霜港 · 战局沙盘</title>
+<title>FHViewer · 霜港 · 战局手记</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0a141e;color:#e2edf4;font:15px/1.6 "Microsoft YaHei",sans-serif}header,footer,.row{display:flex;align-items:center;gap:16px;flex-wrap:wrap}header{padding:18px 3%;border-bottom:1px solid #304253}b{font-size:19px}i,small{font-style:normal;color:#93aabd}#status{margin-left:auto;color:#83ddc8}main{display:grid;grid-template-columns:1fr 330px;min-height:calc(100vh - 80px)}section{min-width:0;display:flex;flex-direction:column;background:radial-gradient(ellipse,#1c3446,transparent 74%)}#field{flex:1;position:relative;min-height:55vh;overflow:hidden}svg{position:absolute;width:100%;height:100%;touch-action:none;cursor:grab}#empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none}#empty strong{font-size:24px;letter-spacing:2px}aside{padding:22px;background:#101f2c;border-left:1px solid #293d4d}footer{padding:16px 3%;font-size:13px}button{background:#1a3041;color:inherit;border:1px solid #344c60;border-radius:7px;padding:8px 12px;cursor:pointer}button:hover,button.selected{border-color:#eed08d}#list{max-height:43vh;overflow:auto}#list button{display:flex;align-items:center;gap:8px;text-align:left;width:100%;margin:6px 0;font-size:14px}#list span{flex:1;overflow-wrap:anywhere}article{border-top:1px solid #344c60;padding:12px 0;overflow-wrap:anywhere}h3{margin:6px 0;font-size:17px}em{float:right;color:#f1cd85;font: bold 21px monospace}.unit{cursor:pointer}.unit:hover{filter:brightness(1.3)}#detail{margin-top:20px}#round{color:#efcf8e}#scenario{overflow-wrap:anywhere} @media(max-width:780px){main{display:block}aside{border:0}#list{max-height:200px}header{gap:8px}footer{gap:10px}}
 
@@ -16,8 +16,7 @@ article img{height:23px;width:23px;vertical-align:middle;margin-right:4px;filter
 #detail .portrait{width:62px;max-height:62px;float:right;margin:0 0 5px 8px}#detail{margin-top:12px}
 #detail article{clear:both;padding:14px 18px}article h3{padding-right:38px;line-height:1.5;color:#fff4d3;word-break:normal}
 article em{margin:0 0 4px 6px}.ability{display:flex;align-items:center;gap:6px;padding-top:4px;line-height:1.5}.ability small{margin-left:auto;text-align:right}
-.preview{clear:both;padding:12px 14px;border:1px solid #3e5666;border-radius:7px;background:#152d3c;font-size:14px;line-height:1.55}
-.preview b{font-size:14px}.preview div{padding:4px 0}.preview strong{color:#f6dd95}.preview small{display:block;margin-top:6px}
+.preview b{font-size:14px}.preview div{padding:4px 0}.preview small{display:block;margin-top:6px}
 #list button{padding:6px 10px}footer{gap:12px}#list img{flex-shrink:0}
 
 .cell:hover .edge{stroke:#fff2bc;stroke-width:2.6}
@@ -70,27 +69,151 @@ button.chip[data-owner]:hover,button.chip[data-owner]:focus-visible{outline:2px 
 #detail summary h3{margin:0;flex:1;color:#e2edf4}
 #detail summary .portrait{margin:0}
 #detail article details{margin:0;border:0}
-#detail article summary,.preview summary{padding:0}
+#detail article summary{padding:0}
 #detail article:has(details:not([open])){min-height:0;background-size:cover}
 #sidebar .kicker{margin:0;font-weight:normal;color:inherit}#sidebar .kicker>summary{font-weight:600;color:#9ac7d5}
-#sidebar details.preview{margin:0}
-#sidebar .preview>summary{color:#f6dd95}
+/* 战局手记 */
+body{background:#101a1d;color:#e6e9e3;font:14px/1.55 "Microsoft YaHei UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+section{background:radial-gradient(ellipse at 48% 46%,#273d42,#101e22 74%);position:relative}
+#field{isolation:isolate}
+#field:before{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-radial-gradient(ellipse 50% 90% at -15% 22%,transparent 0 22px,#a8c6c80b 23px,transparent 24px 30px);mask-image:linear-gradient(110deg,#000,transparent 45%)}
+#camera{gap:0;padding-bottom:18px}
+#camera button{border:0;border-radius:0;color:#b9cdcc;background:transparent;width:48px}
+#camera button:hover,#camera button:focus-visible{color:#ffd590;background:#ffffff0a}
+@media(min-width:781px){main{grid-template-columns:minmax(0,1fr) clamp(410px,32vw,500px)}}
+#sidebar{--rule:#344244;--ink:#e9e7dc;--dim:#a1b3b4;--brass:#f1c886;--paper:#172325;background:var(--paper);border-color:#435153;padding:0 18px 26px;scrollbar-color:#516263 transparent;scrollbar-width:thin;min-width:0}
+#sidebar button{font-family:inherit}
+#sidebar :focus-visible{outline:2px solid var(--brass);outline-offset:-2px}
+.tabs{position:sticky;top:0;z-index:4;align-items:center;background:var(--paper);margin:0;gap:24px;border-bottom:1px solid var(--rule)}
+.tabs button{flex:none;font-size:16px;color:var(--dim);padding:16px 0 13px;border:0;border-bottom:2px solid transparent;background:none;border-radius:0}
+.tabs button.selected{color:var(--ink);border-color:var(--brass);font-weight:700}
+#phase{margin-left:auto;color:var(--ink);font:600 18px Georgia,SimSun,serif}
+#mission,#roster details{border:0;border-radius:0;margin:0;padding:0}
+#mission summary,#sidebar summary,#sidebar .kicker>summary{color:var(--ink)}
+#mission summary{color:var(--dim);font-size:13px;border-bottom:1px solid var(--rule)}
+#roster summary{padding:14px 110px 10px 0}
+#roster b{font:700 18px SimSun,serif}
+#behind{top:9px;background:none;border:0;color:var(--dim);padding-right:0}
+#behind:hover,.tabs button:hover,#sidebar summary:hover{color:var(--brass)}
+#list{max-height:34vh;scrollbar-width:thin;overscroll-behavior:contain}
+#list button,.columns{display:grid;grid-template-columns:38px minmax(0,1.16fr) minmax(0,1fr) 51px;gap:6px;align-items:center;padding:6px 7px 6px 3px}
+.columns{color:var(--dim);font-size:12px;border-bottom:1px solid #627172}
+.columns span:first-child,.init{text-align:center}
+.columns span:last-child,.life{text-align:right}
+#list button{margin:0;border:0;border-radius:0;border-bottom:1px solid #ffffff10;background:none;min-height:46px;font-size:13px;line-height:1.42;transition:background .12s}
+#list button:hover{background:#233437}
+#list button.selected{background:#393b32;box-shadow:inset 3px 0 var(--brass);color:#fff3d6}
+#list .identity{display:flex;align-items:center;gap:5px;font-weight:600}
+.identity strong{font-size:9px}
+#list img{width:29px;height:32px;border-radius:0;object-fit:contain;background:none}
+.init,.life{font:600 15px/1.3 Consolas,monospace}
+#list .init{color:#c2d1cd}
+#list .selected .init{color:var(--brass)}
+#list small,.hint,#sidebar i{color:var(--dim);font-size:12px;font-weight:400}
+.intentText small{display:block}
+.hint{padding:12px 0;border-top:1px solid var(--rule);font-size:13px}
+#detail{margin-top:10px;border-top:1px solid #667371}
+#detail summary h3{font:700 21px/1.5 SimSun,serif;color:var(--ink)}
+#detail summary h3 small{font:13px "Microsoft YaHei",sans-serif;color:var(--dim)}
+#detail summary .portrait{height:54px;width:54px;background:none}
+#sidebar details{border-color:var(--rule)}
+#sidebar .chip:not(.applied,.compared,.rolling){border-radius:2px;background:#29393b;color:#dce7e4}
+@media(max-width:480px){#sidebar{padding-inline:9px}#list img{display:none}#list button,.columns{grid-template-columns:32px 1fr 1fr 46px;gap:4px}#list button{font-size:12px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+#split{display:none}
+@media(min-width:781px){
+ main{grid-template-columns:minmax(0,1fr) 0 clamp(340px,var(--side,clamp(410px,32vw,500px)),calc(100vw - 340px))}
+ #split{display:block;position:relative;z-index:5;width:12px;margin-left:-6px;touch-action:none;cursor:col-resize}
+ #split:after{content:"";position:absolute;top:45%;bottom:45%;left:5px;width:2px;background:#779290}
+ #split:hover:after,#split:focus-visible:after,#split:active:after{background:#efc77f;top:0;bottom:0}
+}
+#meter{position:fixed;z-index:9;left:16px;bottom:16px;width:min(318px,calc(100vw - 16px));background:#101c1ff2;color:#eef0e8;font-size:13px;line-height:1.4;box-shadow:0 3px 12px #0004;user-select:none}
+#meter button{font:inherit;padding:0;border:0;border-radius:0;background:none;color:inherit}
+#grip{display:flex;gap:10px;align-items:center;cursor:move;touch-action:none;padding:0 10px 0 0;height:34px;border-bottom:1px solid #415052}
+#grip span{margin-left:auto;color:#a7bcbb;font-size:12px}
+#foldMeter{width:32px;height:32px}
+#foldMeter:before{content:"";display:inline-block;width:7px;height:7px;transform:rotate(45deg);border:solid currentColor;border-width:0 1.5px 1.5px 0;vertical-align:3px}
+#foldMeter[aria-expanded=false]:before{transform:rotate(-45deg);vertical-align:1px}
+#metrics{display:flex;margin:0 10px;gap:4px;color:#a8bcba}
+#metrics button:last-child{flex:1.65}#metrics button{flex:1;white-space:nowrap;height:32px;border-bottom:2px solid transparent}
+#metrics button[aria-pressed=true]{color:#ffda96;border-color:currentColor}
+#meter button:hover{color:white;background:#ffffff0c}
+#meterBody{max-height:calc(100dvh - 54px);overflow:auto;scrollbar-width:thin}
+#meterRows{margin:0 9px 9px}
+#meter{max-width:100vw}
+.meterFilters{display:flex;gap:10px;white-space:nowrap}
+.meterLog details{margin:0;border:0}
+.meterLog summary{color:inherit}
+#meter.sized #meterBody:not([hidden]){display:flex;flex-direction:column;height:var(--body-height);max-height:calc(100dvh - 34px)}
+#meter.sized #meterRows{flex:1;min-height:0;max-height:none}
+#meter.sized #metrics,#meter.sized .meterGrid{flex-shrink:0}
+.meterCorner{position:absolute;width:16px;height:16px;touch-action:none;cursor:nwse-resize;z-index:1}
+.meterCorner:after{content:"";position:absolute;inset:4px;border:solid #91acab88;border-width:2px 0 0 2px}
+.meterCorner:hover:after,.meterCorner:active:after{border-color:#ffda96}
+.meterCorner[data-edge=nw]{top:-4px;left:-4px}
+.meterCorner[data-edge=ne]{top:-4px;right:-4px;transform:rotate(90deg);cursor:nesw-resize}
+.meterCorner[data-edge=sw]{bottom:-4px;left:-4px;transform:rotate(-90deg);cursor:nesw-resize}
+.meterCorner[data-edge=se]{bottom:-4px;right:-4px;transform:rotate(180deg)}
+#meterBody[hidden]~.meterCorner{display:none}
+.meterGrid{display:grid;grid-template-columns:20px 24px minmax(0,1fr) 53px 59px;align-items:center;gap:3px;text-align:right;padding:0 12px;color:#a1b6b6;height:23px;font-size:11px}
+.meterGrid span:first-child{grid-column:1/4;text-align:left}
+#meter .meterRow{position:relative;isolation:isolate;width:100%;padding:0 3px;height:30px;margin-top:2px;background:#fff1;font-variant-numeric:tabular-nums;color:#fff;text-shadow:0 1px 2px #0b1518}
+#meter .meterRow[aria-expanded=true]{position:sticky;top:0;z-index:1;background:#202b2e}
+.meterRow:before{content:"";position:absolute;inset:0 auto 0 0;width:var(--amount);background:var(--ink);z-index:-1}
+.meterRow:hover:after,.meterRow[aria-expanded=true]:after{content:"";position:absolute;inset:0;border-left:2px solid #ffd490;background:#ffffff10}
+.meterRow img{width:24px;height:27px;object-fit:contain}
+.meterRow strong{text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.meterRow i{font-size:12px;color:#c7d6d3;text-align:center}
+.meterRow output{font:600 14px Consolas,monospace}
+.meterRow output:last-child{font-weight:400;color:#e0ebe9}
+.meterLog{margin:0;padding:3px 0;list-style:none;font-size:12px;color:#d2e0dd;font-variant-numeric:tabular-nums}
+.meterLog summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:minmax(44px,max-content) 1fr 16px 1fr auto;gap:3px;align-items:center;padding:5px 1px;border-bottom:1px solid #ffffff13}
+.meterLog summary:hover,.meterLog details[open] summary{background:#ffffff09}
+.meterLog summary>i:before{content:'›';display:inline-block;color:#a1b6b6;margin-right:4px}
+.meterLog details[open] summary>i:before{transform:rotate(90deg)}
+.meterMethod{padding:5px 4px 7px 12px;line-height:1.6;color:#b8cecc;overflow-wrap:anywhere}
+.meterFilters label{display:flex;align-items:center;gap:3px;cursor:pointer}
+.meterFilters input{margin:0;accent-color:#edc37f}
+.meterLog summary>i{font-size:12px;white-space:nowrap;text-align:left}
+.meterLog span{display:flex;align-items:center;gap:3px;min-width:0}
+.meterLog img,.meterLog .fallback{width:21px;height:22px;object-fit:contain;flex:none;text-align:center}
+.meterLog svg{position:static;width:15px;height:15px;cursor:inherit;color:#96afad}
+.meterLog output{font-weight:600;color:#ffba98;text-align:right}
+.meterLog .healing{color:#8cd6b6}
+.meterLog .actorName{overflow-wrap:anywhere;line-height:1.25}
+#grip label{display:flex;align-items:center;gap:4px;cursor:pointer;color:#c4d2cf;font-size:12px}
+#meter .meterRow.fallen{filter:grayscale(1);color:#c6caca;background:#292e30}
+#meter .meterRow.fallen:before{background:#50575b}
+#meterRows{max-height:38vh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 </style>
 <main><section><div id="field"><svg id="map" xmlns="http://www.w3.org/2000/svg"></svg><div id="empty"></div></div>
 <nav id="camera" aria-label="地图视角">
 <button id="left" title="向左旋转 45°" aria-label="向左旋转"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 2 8M4 4v6h6"/></svg></button>
-<button id="fit" title="重置视角" aria-label="重置视角"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><circle cx="12" cy="12" r="3"/></svg></button>
+<button id="fit" title="恢复副本开场视角" aria-label="恢复副本开场视角"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><circle cx="12" cy="12" r="3"/></svg></button>
 <button id="right" title="向右旋转 45°" aria-label="向右旋转"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-2 8m2-14v6h-6"/></svg></button>
 </nav>
 </section>
-<aside id="sidebar"><div class="tabs"><button class="selected" id="goUnits">场上单位</button><button id="goDraws">抽牌预测</button></div><div id="draws" hidden></div><div id="units"><details id="mission" hidden><summary id="missionTitle"></summary><div id="rules"></div></details><div id="roster"><details open><summary><b>场上单位</b><i id="count">0</i></summary><div id="list"></div></details><button id="behind" aria-pressed="false">门后预览 · 关</button></div><div id="detail"></div></div></aside></main><div id="tip" role="tooltip" hidden></div>
+<div id="split" role="separator" aria-label="调整信息栏宽度" aria-orientation="vertical" title="拖动调整宽度，双击恢复默认" tabindex="0"></div><aside id="sidebar"><div class="tabs"><button class="selected" id="goUnits">战场</button><button id="goDraws">抽牌预测</button><strong id="phase"></strong></div><div id="draws" hidden></div><div id="units"><details id="mission" hidden><summary id="missionTitle"></summary><div id="rules"></div></details><div id="roster"><details open><summary><b>场上单位</b><i id="count">0</i></summary><div class="columns"><span>先攻</span><span>单位</span><span>本轮行动</span><span>生命</span></div><div id="list"></div></details><button id="behind" aria-pressed="false">门后预览 · 关</button></div><div id="detail"></div></div></aside></main>
+<div id="meter" hidden>
+ <div id="grip" title="拖动战斗统计"><button id="foldMeter" aria-label="展开或收起战斗统计" aria-expanded="true"></button><strong>战斗统计</strong><span id="meterRound"></span></div>
+ <div id="meterBody">
+  <div id="metrics" role="group" aria-label="统计项目"><button aria-pressed="true" title="总计造成伤害">伤害</button><button title="总计造成治疗">治疗</button><button title="总计承受伤害">承伤</button><button title="总计击杀数">击杀</button><button title="包含自伤和对队友造成的伤害">友军伤害</button></div>
+  <div class="meterGrid"><span class="meterFilters"><label><input type="checkbox" id="showMobs">NPC数据</label><label title="计入陷阱、有害地形、场景伤害及相关击杀。位移归属可能为推定。"><input type="checkbox" id="showIndirect" autocomplete="off">间接数据</label></span><span>总计</span><span title="总计除以当前回合数">每回合</span></div>
+  <div id="meterRows"></div>
+ </div>
+ <i class="meterCorner" data-edge="nw" title="拖动调整统计窗口大小"></i>
+ <i class="meterCorner" data-edge="ne" title="拖动调整统计窗口大小"></i>
+ <i class="meterCorner" data-edge="sw" title="拖动调整统计窗口大小"></i>
+ <i class="meterCorner" data-edge="se" title="拖动调整统计窗口大小"></i>
+</div><div id="tip" role="tooltip" hidden></div>
 <script>
 const $=id=>document.getElementById(id),map=$('map'),escapeText=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const types={Move:'移动',Attack:'攻击',Heal:'治疗',Shield:'护盾',Retaliate:'反击',Loot:'拾取',Summon:'召唤',Push:'推',Pull:'拉',Stun:'眩晕',Disarm:'缴械',Immobilize:'定身',Damage:'伤害',Wound:'流血',Poison:'中毒',Invisible:'隐形',Curse:'诅咒',Infuse:'生成元素',Consume:'消耗元素'}
 const color=r=>r.player?'#7fcaff':r.enemy?'#fa9081':'#65debe',icon=r=>r.player?'◆':r.enemy?'▲':'●',key=r=>r.name+'-'+(r.standee>0&&r.standee<999?'s'+r.standee+'-'+r.deckIndex:r.id)+'-'+r.player,xy=(x,y)=>[(x+(y&1)*.5)*60,-y*51.962]
 let data,stamp=0,selected,box,full,drag
 function setView(b){box=b;map.setAttribute('viewBox',b.join(' '))}
-let turns=0,animation=0,goal=0
+let turns=0,animation=0,goal=0,initialAngle=0,entranceAngle=null
 function rotatePoint(x,y,n){
  const angle=n*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle)
  return [c*x-s*y,s*x+c*y]
@@ -115,7 +238,7 @@ function rotateTo(angle,fit){
 function turnView(n){
  if(!data||!box)return
  hideTip()
- if(!n){stopTurn();rotateTo(0,true);return}
+ if(!n){stopTurn();rotateTo(entranceAngle??initialAngle,true);return}
  const start=turns,fit=box.every((v,i)=>v===full[i])
  if(animation)cancelAnimationFrame(animation)
  else goal=start
@@ -218,8 +341,8 @@ function dualPanel(r){
  return r.turns.map(t=>card('turn-'+t.role,t.title+' · '+(t.done?'已行动':t.predicted?'预计先攻':'本轮先攻'),t.card,'等待翻牌',true,t.done)).join('')+
  '<small>两次行动分别按先攻结算。脚本触发的地形、召唤和额外伤害未计入。</small>'
 }
+const speed=r=>!r.predicted&&r.initiative!=null&&r.initiative<999?r.initiative:Number(r.current?.initiative)
 function orderRanks(rows){
- const speed=r=>!r.predicted&&r.initiative!=null&&r.initiative<999?r.initiative:Number(r.current?.initiative)
  const entries=rows.flatMap(r=>r.turns?r.turns.filter(t=>t.card).map(turn=>({...r,turn,current:turn.card,initiative:turn.card.initiative})):r)
  const sorted=entries.filter(r=>!r.hidden&&!r.objective&&Number.isFinite(speed(r))).sort((a,b)=>speed(a)-speed(b)||Number(!!b.player)-Number(!!a.player)||(a.secondary??999)-(b.secondary??999)||Number(!!b.elite)-Number(!!a.elite)||(a.standee??999)-(b.standee??999)||a.id-b.id)
  const ranks=new Map()
@@ -460,7 +583,8 @@ function predict(actor,rows,deck){
  const at=(q,r)=>board.get(hexKey(q,r))
  // Integer-scaled hex geometry: centres are two units apart, rows three.
  // Test interior rays against the exposed sides of the playable floor.
- const walls=[],corners=[[1,-1],[1,1],[0,2],[-1,1],[-1,-1],[0,-2]]
+ // Edge i faces dirs[i]: east, northeast, northwest, west, southwest, southeast.
+ const walls=[],corners=[[1,1],[1,-1],[0,-2],[-1,-1],[-1,1],[0,2]]
  for(const p of board.values()){
   p.cx=p.x*2+(p.y&1);p.cy=p.y*3
   if(p.opaque)continue
@@ -501,7 +625,7 @@ function predict(actor,rows,deck){
  const occupied=new Map(rows.filter(u=>u!==actor).map(u=>[tile(u),u]))
  const hostileToActor=u=>!!u.enemy!==!!actor.enemy
  const foes=rows.filter(u=>hostileToActor(u)&&!u.ignoreFocus&&!u.invisible&&tile(u))
- const friends=rows.filter(u=>!hostileToActor(u)&&tile(u))
+ const friends=rows.filter(u=>!u.tower&&!hostileToActor(u)&&tile(u))
  const order=(a,b)=>a.objective||b.objective?
   (a.predicted?a.current?.initiative:a.initiative??a.current?.initiative??999)-(b.predicted?b.current?.initiative:b.initiative??b.current?.initiative??999)||a.id-b.id:
   (a.order??999)-(b.order??999)||a.id-b.id
@@ -652,7 +776,7 @@ function playerCards(r){
  const phase=pick.locked?'已锁定':pick.confirmed?'已确认':pick.cards.length||pick.rest?'预选':'待选牌'
  const speed=r.initiative===999?'':(' · 先攻 '+r.initiative)
  const cards=pick.rest?'长休':pick.cards.map((c,i)=>(i?'':'◆ ')+escapeText(c.title)+' '+c.speed).join(' ／ ')
- const burn=pick.shortRest?'<br><span style="color:#ffac83" title="按当前弃牌和随机数预估首次抽取，其他随机事件可能改变结果">短休烧牌 · '+escapeText(pick.shortRest)+'</span>':''
+ const burn=pick.shortRest?'<br><span style="color:#ffac83" title="按当前弃牌和随机数预估首次抽取和重抽，其他随机事件可能改变结果">短休烧牌 · '+escapeText(pick.shortRest)+(pick.redraw?'<br>重新选择 · '+escapeText(pick.redraw):'')+'</span>':''
  return '<small class="intent">'+phase+speed+(pick.slow&&!pick.rest?' · 慢速':'')+(cards?'<br>'+cards:'')+burn+'</small>'
 }
 
@@ -665,6 +789,8 @@ function currentLine(r){
  return '<small class="intent">'+(r.predicted?'预计':'已翻')+' · '+escapeText(c.initiative)+'　'+escapeText(c.name)+'</small>'
 }
 const terrainInfo={
+ 23:['怪物墓地','propquest','',''],
+ 100:['场景物体','propquest','',''],
  4:['门','propdoor','','连接相邻区域，开启条件以场景规则为准。'],
  6:['宝箱','propchest','hintchest','可通过拾取获得奖励。'],
  7:['任务宝箱','propchest','hintchest','与场景目标相关的宝箱。'],
@@ -692,7 +818,7 @@ function surfaces(c){
  if(c[5]&4&&!result.some(p=>p.type===26))add(17)
  if(c[5]&1)add(16)
  if(c[5]&2)add(25)
- const priority=[9,10,6,7,4,14,19,13,15,18,25,16,17,26,8,20,22,28]
+ const priority=[100,23,9,10,6,7,4,14,19,13,15,18,25,16,17,26,8,20,22,28]
  return result.sort((a,b)=>priority.indexOf(a.type)-priority.indexOf(b.type))
 }
 const grounds=[
@@ -723,7 +849,7 @@ function symbol(o){
 function tipContent(cell){
  const item=surfaces(cell)[0]
  if(!item)return ''
- const name=item.type===8?'战利品':terrainInfo[item.type][0]
+ const name=item.title?item.title:item.type===4&&item.open!=null?(item.open?'已开启的门':'关闭的门'):item.type===8?'战利品':terrainInfo[item.type][0]
  return name+' ('+cell[0]+', '+cell[1]+')'
 }
 function drawGround(c,i,occupied){
@@ -732,7 +858,7 @@ function drawGround(c,i,occupied){
  const texture=asset?'<image href="'+asset+'" clip-path="url(#hexClip)" x="-34" y="-34" width="68" height="68" opacity=".69"/>':''
  const tint=['#30465a','#715335','#942c30','#ac1866','#16899c','#337fcc','#726937','#422f23'][t]
  let badges=items.slice(0,occupied?1:3).map((o,j)=>{
-  const icon=pic(symbol(o)),size=occupied?21:j?18:o.type===9?48:37
+  const icon=pic(symbol(o)),size=occupied||o.open?21:j?18:o.type===9?48:37
   const dx=occupied?-17:j?15:j===0&&items.length>1?-5:0,dy=occupied?-15:j===1?-13:j===2?11:0
   const bg=[9,6,7,8,14,4,13,22,28].includes(o.type)||occupied
   const img=icon?'<image x="'+(-size/2)+'" y="'+(-size/2)+'" width="'+size+'" height="'+size+'" preserveAspectRatio="xMidYMid slice" clip-path="url(#badge'+size+')" href="'+icon+'"/>':'<text text-anchor="middle" fill="white" y="4" font-size="11">'+terrainInfo[o.type][0].slice(0,2)+'</text>'
@@ -766,19 +892,22 @@ function refreshTip(){if(hover)showTip(document.elementFromPoint(hover.x,hover.y
 function render(){
  const sidebar=$('sidebar'),list=$('list')
  const top=sidebar.scrollTop,listTop=list.scrollTop
+ const focused=document.activeElement.closest('#list button')?.dataset.unit
  for(const d of sidebar.querySelectorAll('details[data-fold]')){
   if(d.open)folded.delete(d.dataset.fold)
   else folded.add(d.dataset.fold)
  }
  renderBoard()
+ if(focused)Array.from(list.children).find(b=>b.dataset.unit===focused)?.focus({preventScroll:true})
  list.scrollTop=listTop
  sidebar.scrollTop=top
 }
 function renderBoard(){
  const {cells,rows}=data
  const active=rows.find(r=>selected===key(r))
+ $('phase').textContent='第 '+data.round+' 轮'
  $('mission').hidden=!data.rules?.length
- $('missionTitle').textContent='场景规则 · '+data.mission+'　轮次 '+data.round
+ $('missionTitle').textContent='场景 '+data.mission+'　特殊规则'
  $('rules').innerHTML=(data.rules||[]).map(text=>'<p>'+escapeText(text)+'</p>').join('')
  const objectiveCells=new Set(rows.filter(r=>r.objective).map(r=>hexKey(r.x,r.y)))
  const ranks=orderRanks(rows)
@@ -805,9 +934,21 @@ function renderBoard(){
  orient()
  refreshTip()
  drawForecast()
- $('list').innerHTML=rows.map((r,i)=>'<button data-i="'+i+'" class="'+(r===active?'selected':'')+'"><strong style="color:'+color(r)+'">'+icon(r)+'</strong>'+(r.portrait?'<img alt="" src="'+r.portrait+'.png">':'')+'<span>'+label(r)+(r.boss?' · 首领':r.elite?' · 精英':'')+currentLine(r)+'</span>'+r.hp+'/'+r.max+'</button>').join('')
- const forecast=preview.panel?section('forecast','<strong>本轮行动预估</strong>',preview.panel,'preview'):''
- if(!active){$('detail').innerHTML='';return}
+ $('list').innerHTML=rows.map((r,i)=>{
+  const pick=r.selection,c=r.current,init=speed(r)
+  const initiative=r.turns?r.turns.map(t=>t.card?.initiative??'—').join('/'):init>0&&init<999?init:'—'
+  const turn=r.turns?r.turns.map(t=>escapeText(t.card?.name||'待翻牌')).join(' / '):
+   r.player?(pick?.rest?'长休':pick?.cards?.map(c=>escapeText(c.title)).join(' / ')||'待选牌'):
+   r.objective?'场景目标':c?escapeText(c.name):escapeText(r.reason||'待翻牌')
+  const state=r.hidden?'门后':finished(r)?'已行动':r.active?'行动中':r.predicted?'预计':pick?.locked?'锁定':pick?.confirmed?'确认':pick?.cards?.length?'预选':''
+  const name=label(r)+(r.boss?' · 首领':r.elite?' · 精英':'')
+  return '<button data-i="'+i+'" data-unit="'+escapeText(key(r))+'" aria-pressed="'+(r===active)+'" class="'+(r===active?'selected':'')+'">'+
+   '<span class="init">'+initiative+'</span><span class="identity"><strong style="color:'+color(r)+'">'+icon(r)+'</strong>'+
+   (r.portrait?'<img alt="" src="'+r.portrait+'.png">':'')+name+'</span>'+
+   '<span class="intentText">'+(state?'<small>'+state+'</small>':'')+turn+'</span><span class="life">'+r.hp+'<small>/'+r.max+'</small></span></button>'
+ }).join('')
+ const forecast=preview.panel?section('forecast','本轮行动预估',preview.panel,'preview'):''
+ if(!active){$('detail').innerHTML='<p class="hint">选择地图或名册中的单位，查看行动和目标。</p>';return}
  let status=active.hidden?'门后预览':finished(active)?'已行动':active.active?'行动中':'待行动'
  if(active.objective)status=active.hp+'/'+active.max
  else if(active.turns)status='双行动'
@@ -832,6 +973,9 @@ document.onclick=e=>{
  if(!t||!data)return
  const jump=t.dataset.owner!==undefined
  const r=data.rows[jump?t.dataset.owner:t.dataset.i]
+ selectUnit(r,jump)
+}
+function selectUnit(r,jump){
  if(!r)return
  tab(false);hideTip();selected=key(r)
  if(jump&&box){
@@ -920,19 +1064,331 @@ function tab(draw){
 $('goUnits').onclick=()=>tab(false)
 $('goDraws').onclick=()=>tab(true)
 
+const split=$('split'),meter=$('meter'),grip=$('grip')
+function sizeSide(px){
+ const width=Math.min(innerWidth-340,Math.max(340,px))
+ document.documentElement.style.setProperty('--side',width/innerWidth*100+'vw')
+ split.setAttribute('aria-valuenow',Math.round(width/innerWidth*100))
+}
+split.onpointerdown=e=>{
+ if(e.button!==0)return
+ e.preventDefault();split.setPointerCapture(e.pointerId)
+}
+split.onpointermove=e=>{if(split.hasPointerCapture(e.pointerId))sizeSide(innerWidth-e.clientX)}
+split.ondblclick=()=>{document.documentElement.style.removeProperty('--side');split.removeAttribute('aria-valuenow')}
+split.onkeydown=e=>{
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+  e.preventDefault();sizeSide($('sidebar').offsetWidth+(e.key==='ArrowLeft'?20:-20))
+ }
+}
+let metric=0,expandedPlayer=null,meterDrag=null
+function positionMeter(x,y){
+ meter.style.left=Math.max(0,Math.min(innerWidth-meter.offsetWidth,x))+'px'
+ meter.style.top=Math.max(0,Math.min(innerHeight-meter.offsetHeight,y))+'px'
+ meter.style.bottom='auto'
+}
+function clampMeter(){
+ if(!meter.hidden&&meter.style.top)positionMeter(meter.offsetLeft,meter.offsetTop)
+}
+window.addEventListener('resize',clampMeter)
+for(const corner of meter.querySelectorAll('.meterCorner')){
+ let start
+ corner.onpointerdown=e=>{
+  if(e.button!==0)return
+  e.preventDefault()
+  corner.setPointerCapture(e.pointerId)
+  start={x:e.clientX,y:e.clientY,rect:meter.getBoundingClientRect()}
+ }
+ corner.onlostpointercapture=()=>start=null
+ corner.onpointermove=e=>{
+  if(!start||!corner.hasPointerCapture(e.pointerId))return
+  const {x,y,rect}=start,edge=corner.dataset.edge
+  const west=edge.endsWith('w'),north=edge.startsWith('n')
+  const width=Math.min(west?rect.right:innerWidth-rect.left,Math.max(280,rect.width+(west?x-e.clientX:e.clientX-x)))
+  const height=Math.min(north?rect.bottom:innerHeight-rect.top,Math.max(146,rect.height+(north?y-e.clientY:e.clientY-y)))
+  meter.classList.add('sized')
+  meter.style.width=width+'px'
+  meter.style.setProperty('--body-height',height-grip.offsetHeight+'px')
+  positionMeter(west?rect.right-width:rect.left,north?rect.bottom-height:rect.top)
+ }
+}
+grip.onpointerdown=e=>{
+ if(e.button!==0||e.target.closest('button,label'))return
+ e.preventDefault();grip.setPointerCapture(e.pointerId)
+ meterDrag=[e.clientX-meter.offsetLeft,e.clientY-meter.offsetTop]
+}
+grip.onpointermove=e=>{
+ if(meterDrag&&grip.hasPointerCapture(e.pointerId))positionMeter(e.clientX-meterDrag[0],e.clientY-meterDrag[1])
+}
+grip.onlostpointercapture=()=>meterDrag=null
+$('foldMeter').onclick=()=>{
+ $('meterBody').hidden=!$('meterBody').hidden
+ $('foldMeter').setAttribute('aria-expanded',!$('meterBody').hidden)
+ clampMeter()
+}
+const meterTabs=Array.from($('metrics').children)
+meterTabs.forEach((button,i)=>button.onclick=()=>{
+ metric=i
+ meterTabs.forEach((b,n)=>b.setAttribute('aria-pressed',n===metric))
+ drawMeter()
+})
+$('showIndirect').onchange=$('showMobs').onchange=drawMeter
+$('meterRows').onclick=e=>{
+ const row=e.target.closest('[data-player]')
+ if(!row||!meterState)return
+ const actor=data?.rows[Number(row.dataset.jump)]
+ if(actor&&!actor.hidden&&actor.hp>0)selectUnit(actor,true)
+ expandedPlayer=expandedPlayer===row.dataset.player?null:row.dataset.player
+ drawMeter()
+}
+const actorId=id=>String(id||'').toLowerCase()
+function meterHistory(state){
+ const byTarget=new Map(),hits=new Map(),rolls=[],moves=[]
+ const conditions=[],wounds=new Map()
+ for(const entry of state.history||[])(entry.wound!=null?conditions:entry.cards?rolls:moves).push(entry)
+ conditions.sort((a,b)=>a.round-b.round||a.order-b.order)
+ let cursor=0
+ const records=[...state.meter||[],...state.monsterMeter||[]]
+ const key=e=>[e[0],e[1],actorId(e[5])].join('/')
+ for(const p of records)for(const e of p.events){
+  if(e[2]!==0&&e[2]!==2)continue
+  const id=key(e)
+  if(!hits.has(id))hits.set(id,e)
+ }
+ // A modifier record identifies classes, not individual standees. Never reuse an old roll.
+ const lastAttack=new Map(),previous=new Map()
+ for(const e of [...hits.values()].sort((a,b)=>a[0]-b[0]||a[1]-b[1])){
+  const [round,order,,,source,target]=e,d={...e[8]}
+  const victim=actorId(target),pair=[round,d.from,d.to].join('/')
+  while(cursor<conditions.length){
+   const mark=conditions[cursor]
+   if(mark.round>round||mark.round===round&&mark.order>order)break
+   cursor++
+   const id=actorId(mark.target)
+   if(!mark.wound)wounds.delete(id)
+   else if(!wounds.has(id))wounds.set(id,mark.source)
+  }
+  if(d.cause===4||d.skill==='GameStateWoundAbility'){
+   d.cause=4
+   d.skill='流血'
+   d.bleed=true
+   d.applier=actorId(source)&&actorId(source)!==victim?source:wounds.get(victim)
+  }
+  d.indirect=[1,7,8].includes(d.cause)||d.ability===9
+  d.attack=!d.indirect&&d.cause!==4&&d.ability!==8&&(d.cause===2||[2,40,41,42,44].includes(d.ability))
+  if(d.attack&&d.from&&d.to){
+   const options=rolls.filter(x=>x.round===round&&x.order<=order&&x.order>(lastAttack.get(pair)??-1)&&
+    ((x.first===d.from&&x.second===d.to)||(x.first===d.to&&x.second===d.from)))
+   if(options.length===1){
+    d.cards=options[0].cards
+    d.estimated=options[0].order!==order
+   }
+   lastAttack.set(pair,order)
+  }
+  if(d.indirect&&victim){
+   const options=moves.filter(x=>x.round===round&&actorId(x.target)===victim&&x.source&&actorId(x.source)!==victim&&
+    x.order<=order&&x.order>(previous.get(victim)??-1)&&(!source||actorId(source)===victim||actorId(x.source)===actorId(source)))
+   if(options.length===1)d.move=options[0]
+  }
+  previous.set(victim,order)
+  byTarget.set(key(e),d)
+ }
+ return e=>{
+  const d=e[8]||{},hit=byTarget.get(key(e))
+  if(e[2]===1)return d
+  if(e[2]<3)return hit||d
+  if(hit&&(!d.cause||d.cause===4||d.cause===9||d.cause===11))return {...hit,death:d.cause}
+  return {...d,death:d.cause,cause:0,indirect:[9,11].includes(d.cause)}
+ }
+}
+function meterText(value){
+ // The game also supplies formatted TextMeshPro strings instead of card IDs.
+ return String(value??'').replace(/<sprite\b[^>]*?\bname\s*=\s*["']?([^"'\s/>]+)[^>]*>/gi,(_,name)=>{
+  const label={Shuffle:'↻ 洗牌',Rolling:'↻ 连抽',RollingModifier:'↻ 连抽'}[name]||effects[name]||types[name]||name
+  return ' '+label+' '
+ }).replace(/<br\s*\/?>/gi,' ').replace(/<\/?[a-z][^>]*>/gi,'').replace(/\s+/g,' ').trim()
+}
+function meterMethod(kind,d){
+ const reason={1:'陷阱',2:'攻击',3:'技能伤害',4:'流血',5:'自身伤害',6:'友方伤害',7:'有害地形',8:'场景伤害'}
+ const death={4:'受到致命伤害',5:'耗尽手牌',6:'直接击杀',7:'召唤者死亡',8:'召唤结束',9:'陷阱',10:'自毁',11:'有害地形',12:'移出地图'}
+ const ability={1:'移动',2:'攻击',3:'治疗',4:'直接伤害',8:'反击',9:'陷阱',14:'流血',29:'直接击杀',34:'推',35:'拉',36:'附加治疗',67:'转移伤害'}
+ const method=d.attack?'攻击':d.indirect||d.cause===4?reason[d.cause]||death[d.death]||'陷阱':ability[d.ability]||reason[d.cause]||death[d.death]||(kind===1?'治疗':'方式未记录')
+ const parts=[d.move?(d.move.move===34?'推':'拉')+'（推定）':'',method,meterText(types[d.skill]||d.skill)]
+ const cards=(d.cards||[]).map(id=>meterText(Array.isArray(enemyMods[id])?modText(id,enemyMods[id][0]):id)).filter(Boolean)
+ const mods=cards.length?(d.estimated?'修正（推定关联） ':'修正 ')+cards.join(' → '):d.attack?'修正未能关联':'未记录修正'
+ return '<div class="meterMethod">'+escapeText([...new Set(parts.filter(Boolean))].join(' · '))+'<br>'+escapeText(mods)+'</div>'
+}
+function battleMeters(state,show,indirect=false){
+ const roster=new Map()
+ for(const actor of [...state.fallen||[],...state.rows]){
+  if(actor.guid&&!actor.hidden)roster.set(actorId(actor.guid),actor)
+ }
+ const players=(state.meter||[]).map(p=>({...p,actor:[...roster.values()].find(r=>r.player&&!r.hidden&&(r.name===p.name||r.displayName===p.displayName)),key:p.name}))
+ const owners=new Map(players.filter(p=>p.actor?.guid).map(p=>[actorId(p.actor.guid),p]))
+ // Exhausted players can disappear from the board before their effects expire.
+ for(const p of players)for(const e of p.events){
+  const id=actorId(e[e[2]===2?5:4])
+  if(id&&!owners.has(id)&&!roster.has(id))owners.set(id,p)
+ }
+ const mobs=new Map()
+ for(const row of state.monsterMeter||[]){
+  const id=actorId(row.guid),actor=roster.get(id)
+  if(!id||owners.has(id)||actor&&!actor.enemy||actor?.objective)continue
+  mobs.set(id,{...row,key:id,monster:true})
+ }
+ for(const [id,actor] of roster){
+  if(!actor.enemy||actor.objective)continue
+  const p=mobs.get(id)||{key:id,monster:true,events:[],totals:[0,0,0,0]}
+  const num=actor.standee>0&&actor.standee<999?' '+actor.standee:''
+  Object.assign(p,{actor,dead:actor.dead||actor.hp<=0,displayName:(actor.displayName||actor.name)+num})
+  mobs.set(id,p);owners.set(id,p)
+ }
+ const detail=meterHistory(state)
+ const environment={key:'environment',displayName:'环境 · 来源未定',events:[]}
+ const entries=[...players,...mobs.values()]
+ for(const p of entries)p.events=[]
+ const credited=new Set(),knownKills=new Set()
+ // Prefer the game's outgoing credit. Incoming-only events also cover objects and terrain.
+ const records=[...state.meter||[],...state.monsterMeter||[]]
+ const byName=new Map(players.map(p=>[p.name,p]))
+ for(const incoming of [false,true])for(const record of records){
+  const self=record.guid?mobs.get(actorId(record.guid)):byName.get(record.name)
+  for(const e of record.events){
+   let [r,n,k,value,source,target,from,to]=e
+   if(incoming!==(k===2||k===4))continue
+   const d=detail(e),victim=actorId(target)
+   if(k>=3)knownKills.add(victim)
+   if(d.indirect&&!indirect)continue
+   if(d.move&&(!source||actorId(source)===victim)){
+    source=d.move.source
+    from=roster.get(actorId(source))?.displayName||'位移来源'
+   }
+   if(d.bleed){
+    source=d.applier||''
+    from=owners.get(actorId(source))?.displayName||'流血来源未定'
+   }
+   if(!source&&d.cause===5&&!d.bleed){
+    source=target
+    from=to
+   }
+   const attacker=actorId(source)
+   const selfHit=k!==1&&!d.indirect&&((attacker&&attacker===victim)||(!d.bleed&&d.cause===5))
+   if(k===2&&self&&!selfHit)self.events.push([r,n,2,value,source,target,from,to,d])
+   if(d.bleed&&!attacker){
+    if(!indirect)continue
+   }
+   let kind=k>=3?3:k===2?0:k
+   const id=[r,n,kind,victim,actorId(source),value].join('/')
+   if(incoming&&credited.has(id))continue
+   let owner=incoming?owners.get(actorId(source||(kind===3&&roster.get(victim)?.killedBy))):self
+   if(d.bleed)owner=attacker?owners.get(attacker):environment
+   if(selfHit&&!owner)owner=owners.get(victim)||self
+   if(d.indirect){
+    if(d.move)owner=owners.get(actorId(source))
+    if(!owner||!source||actorId(source)===victim){
+     owner=environment
+     source=''
+     from='环境'
+    }
+   }
+   if(!owner)continue
+   const dest=roster.get(victim),recipient=owners.get(victim)
+   const sameTeam=owner!==environment&&(recipient?!!recipient.monster===!!owner.monster:
+    dest&&!dest.objective&&dest.enemy===!!owner.monster)
+   if(kind!==1&&(selfHit||sameTeam||d.cause===6&&!d.bleed)){
+    if(kind===3)continue
+    kind=4
+   }
+   owner.events.push([r,n,kind,value,source,target,from,to,d])
+   credited.add(id)
+  }
+ }
+ for(const dest of state.fallen||[]){
+  if(!dest.objective||!dest.killedBy||knownKills.has(actorId(dest.guid)))continue
+  const owner=owners.get(actorId(dest.killedBy))
+  if(!owner)continue
+  const last=owner.events.filter(e=>e[2]===0&&actorId(e[5])===actorId(dest.guid)).sort((a,b)=>b[1]-a[1])[0]
+  if(last)owner.events.push([last[0],last[1],3,1,dest.killedBy,dest.guid,'','',last[8]])
+ }
+ const visible=show?entries:players.slice()
+ if(environment.events.length)visible.push(environment)
+ for(const p of visible){
+  p.totals=[0,0,0,0,0]
+  for(const e of p.events)p.totals[e[2]]+=e[3]
+ }
+ return {roster,entries:visible}
+}
+function meterLog(events,roster,opened){
+ if(!events.length)return '<div class="meterLog">暂无记录</div>'
+ function person(id,fallback){
+  const actor=roster.get(actorId(id))
+  const name=actor?.displayName||(/PropDummyObject/.test(fallback)?'场景物体':fallback)||'未知来源'
+  const pos=actor?.objective&&actor.x!=null?' ('+actor.x+', '+actor.y+')':''
+  const icon=actor?.portrait?'<img alt="" src="'+escapeText(actor.portrait)+'.png">':'<i class="fallback">◇</i>'
+  return '<span title="'+escapeText(name+pos)+'">'+icon+'<span class="actorName">'+escapeText(name)+'</span></span>'
+ }
+ const arrow='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="指向"><path d="M2 8h12M9 3l5 5-5 5"/></svg>'
+ return '<ol class="meterLog">'+events.map(([r,n,kind,value,source,target,from,to,d])=>{
+  const key=[r,n,kind,source,target,value].join('/')
+  const details='<details data-event="'+escapeText(key)+'"'+(opened.has(key)?' open':'')+'>'
+  const text=kind===3?'击杀':(kind===1?'治疗 ':kind===4?'友伤 ':'伤害 ')+value
+  return '<li>'+details+'<summary><i>'+(r?'回合'+r:'—')+'</i>'+person(source,from)+arrow+person(target,to)+'<output class="'+(kind===1?'healing':'')+'">'+text+'</output></summary>'+meterMethod(kind,d)+'</details></li>'
+ }).join('')+'</ol>'
+}
+let meterState=null
+function drawMeter(){
+ if(!meterState)return
+ meter.hidden=false
+ const round=Math.max(1,meterState.round||1)
+ $('meterRound').textContent='第 '+meterState.round+' 轮'
+ const host=$('meterRows')
+ const show=$('showMobs').checked
+ const {entries,roster}=battleMeters(meterState,show,$('showIndirect').checked)
+ if(!entries.length){
+  host.textContent=meterState.meter==null?'尚未读取到本关统计':'等待本关战斗记录'
+  return
+ }
+ const ranked=entries.map((p,i)=>({...p,i,total:p.totals[metric]})).sort((a,b)=>b.total-a.total)
+ const peak=ranked[0].total||1
+ const palette=['#316476','#885747','#4b7261','#725a86','#7b683d','#466291']
+ const oldScroll=host.scrollTop,focus=document.activeElement?.dataset?.player
+ const opened=new Set(Array.from(host.querySelectorAll('details[open]'),el=>el.dataset.event))
+ host.innerHTML=ranked.map((p,i)=>{
+  const actor=p.actor
+  const jump=data===meterState&&actor&&actor.hp>0&&!p.dead?' data-jump="'+data.rows.indexOf(actor)+'"':''
+  const title=jump?'定位单位并查看明细':'查看明细'
+  const open=expandedPlayer===p.key
+  const events=open?p.events.filter(e=>e[2]===metric).sort((a,b)=>b[0]-a[0]||b[1]-a[1]):[]
+  const log=open?meterLog(events,roster,opened):''
+  return '<button class="meterGrid meterRow'+(p.dead?' fallen':'')+'"'+jump+' title="'+title+'"  aria-expanded="'+open+'" data-player="'+escapeText(p.key)+'" style="--amount:'+p.total/peak*100+'%;--ink:'+(p.monster?'#864d42':palette[p.i%palette.length])+'">'+
+   '<i>'+(i+1)+'</i>'+(actor?.portrait?'<img src="'+escapeText(actor.portrait)+'.png" alt="">':'<span></span>')+
+   '<strong>'+(p.dead?'阵亡 · ':'')+escapeText(p.displayName||'怪物')+'</strong><output>'+p.total+'</output><output>'+(p.total/round).toFixed(1)+'</output></button>'+log
+ }).join('')
+ host.scrollTop=oldScroll
+ if(focus)Array.from(host.children).find(b=>b.dataset.player===focus)?.focus({preventScroll:true})
+ clampMeter()
+}
 function wait(){
  if(stamp&&Date.now()-stamp<15000)return
 
  $('empty').innerHTML='<strong>等待战场数据</strong><small>请保持 FHViewer 窗口打开，并在本机进入战斗</small>'
  hideTip()
  for(let id of ['draws','map','list','detail'])$(id).replaceChildren()
+ const wasLive=!!data
  $('count').textContent='0';data=box=full=null
+ if(wasLive)drawMeter()
 }
 let showBehind=false,latestBoard=null
 function displayBoard(state){
+ const entering=!latestBoard||state.battleNumber!==latestBoard.battleNumber||state.mission!==latestBoard.mission||state.scenario!==latestBoard.scenario
+ if(entering){
+  expandedPlayer=null
+  $('meterRows').scrollTop=0
+ }
  latestBoard=state
  data=showBehind?state:{...state,cells:state.cells.filter(c=>!c[6]),rows:state.rows.filter(u=>!u.hidden)}
- render()
+ if(entering||state.meter?.length||state.monsterMeter?.length)meterState=data
+ render();drawMeter()
 }
 $('behind').onclick=()=>{
  showBehind=!showBehind
@@ -941,9 +1397,17 @@ $('behind').onclick=()=>{
  hideTip();box=null
  if(data)displayBoard(latestBoard)
 }
+const snapView=angle=>Math.round(angle/90)*90
 window.receive=(time,state)=>{
  if(Date.now()-time>15000||time===stamp&&data)return
- if(!data||state.scenario!==data.scenario){stopPan();stopTurn();selected=null;box=null;turns=0}
+ if(!data||state.mission!==data.mission||state.battleNumber!==data.battleNumber||state.scenario!==data.scenario){
+  stopPan();stopTurn();hideTip();drag=null;selected=null;box=null
+  const angle=data?state.startAngle??state.cameraAngle:state.cameraAngle??state.startAngle
+  initialAngle=Number.isFinite(angle)?snapView(angle):0
+  turns=goal=initialAngle
+  entranceAngle=null
+ }
+ if(entranceAngle===null&&Number.isFinite(state.startAngle))entranceAngle=snapView(state.startAngle)
  for(const r of state.rows)prepareDualTurn(r,state.mission)
  state.enemies=state.enemies.map(enemyPile)
  state.loot=lootOrder(state.loot,state.partySize,state.lootCards)

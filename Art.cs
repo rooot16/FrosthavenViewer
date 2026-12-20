@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Net;
 using System.Text;
@@ -211,6 +211,10 @@ sealed class Art {
                             string id=key.Substring(key.LastIndexOf('/')+1);
                             if(env)titles[id]=text;
                             else if(key.StartsWith("Scenarios/")||key.StartsWith("ScenarioGuide/")){
+                                if(Regex.IsMatch(id,@"_SCENARIO_OBJECT_\d+$",RegexOptions.IgnoreCase)){
+                                    titles[id]=Regex.Replace(text,@"\{\d+\}[个份]?|^个(?=雪堆)|<[^>]+>","").Trim();
+                                    titles[ObjectKey(id)]=titles[id];
+                                }
                                 var match=Regex.Match(id,@"^FH_(?:Scenario_Campaign_|SG_)?0*([1-9][0-9]*)_(?:SCENARIO_(?:OBJECTIVE|MODIFIER)_\d+|.+_D)$",RegexOptions.IgnoreCase);
                                 if(match.Success){
                                     int number=int.Parse(match.Groups[1].Value);
@@ -255,6 +259,24 @@ sealed class Art {
         if(!id.StartsWith("Monster_Ability_"))return id;
         string shortName=Regex.Replace(id,"^Monster_Ability_[0-9]+_[^_]+_","");
         return Regex.Replace(shortName.Replace('_',' '),"([a-z])([A-Z])","$1 $2");
+    }
+    static string ObjectKey(string id){
+        return Regex.Replace(id,@"_Campaign_0+(?=\d)","_Campaign_",RegexOptions.IgnoreCase);
+    }
+    public string ObjectTitle(string key){
+        if(String.IsNullOrWhiteSpace(key))return "";
+        string id=key.Substring(key.LastIndexOf('/')+1),title;
+        if(ObjectKey(id)=="FH_Scenario_Campaign_115_SCENARIO_OBJECT_1")return "能量塔";
+        if(titles.TryGetValue(ObjectKey(id),out title)&&Regex.IsMatch(title,"[一-鿿]"))return title;
+        return Regex.IsMatch(id,"[一-鿿]")?id:"";
+    }
+    public string ObjectImage(string sprite,string title){
+        string icon;
+        if(!String.IsNullOrEmpty(sprite)&&keys.TryGetValue(sprite,out icon)&&Load(icon)!=null)return icon;
+        if(title.Contains("门"))return "propdoor";
+        if(title=="马车")return Load("pwagon")??"propquest";
+        if(title=="巨大的柱子")return Load("phulkingpillar")??"propquest";
+        return "propquest";
     }
     public string UnitTitle(string name){
         string id=Regex.Replace(name.ToLowerInvariant(),"[^a-z0-9]","");
